@@ -67,7 +67,7 @@ export function AiHelp() {
 }
 
 /** Twice a day at most, after the page has loaded: merges sure duplicates and finishes documents whose reading was cut off. */
-export function useJobUpkeep(projectId: string | undefined, organizationId: string | null | undefined, canUpload: boolean, refresh: () => void) {
+export function useJobUpkeep(projectId: string | undefined, organizationId: string | null | undefined, refresh: () => void) {
   useEffect(() => {
     if (!projectId) return;
     let gone = false;
@@ -75,10 +75,11 @@ export function useJobUpkeep(projectId: string | undefined, organizationId: stri
       if (gone || ranRecently("upkeep:" + projectId, 12)) return;
       const s = createClient();
       let changed = await autoMerge(s, { organizationId, projectId });
-      if (canUpload) {
-        const token = (await s.auth.getSession()).data.session?.access_token;
-        const { data } = await s.from("ingestion_jobs").select("id").eq("project_id", projectId).eq("status", "queued").like("storage_path", projectId + "/%").order("created_at").limit(3);
-        for (const job of token ? data || [] : []) {
+      // Only documents this person uploaded.
+      const session = (await s.auth.getSession()).data.session, token = session?.access_token;
+      if (token) {
+        const { data } = await s.from("ingestion_jobs").select("id").eq("project_id", projectId).eq("status", "queued").eq("created_by", session.user.id).like("storage_path", projectId + "/%").order("created_at").limit(3);
+        for (const job of data || []) {
           const r = await fetch("/api/extract", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify({ jobId: job.id }) });
           if (r.ok) changed++;
         }
@@ -87,5 +88,5 @@ export function useJobUpkeep(projectId: string | undefined, organizationId: stri
     })).catch(() => undefined);
     return () => { gone = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, organizationId, canUpload]);
+  }, [projectId, organizationId]);
 }

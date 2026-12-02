@@ -95,7 +95,7 @@ export function Workspace(){
 
  // Reloads the timeline without leaving the section that is open.
  async function refreshEvents(){if(!project)return;const r=await createClient().from("project_events").select("id,event_type,title,description,start_at,end_at,date_precision,status,cost_impact,schedule_impact_days").eq("project_id",project.id).order("start_at",{ascending:true});if(!r.error)setEvents((r.data||[]) as EventRow[])}
- useJobUpkeep(project?.id,project?.organization_id,access.upload_documents,refreshEvents);
+ useJobUpkeep(project?.id,project?.organization_id,refreshEvents);
  async function logout(){await createClient().auth.signOut();window.location.href="/login"}
  if(loading&&!project)return <main className="setup-shell"><section className="setup-card"><p>Loading your job…</p></section></main>;
  if(!project)return null;

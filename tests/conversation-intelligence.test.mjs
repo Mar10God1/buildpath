@@ -112,7 +112,7 @@ test("failed model call retains saved evidence and can be retried", async () => 
   assert.equal((await f.post()).status, 200); assert.equal(f.state.candidates.length, 1);
 });
 test("over a limit or with AI turned off, the person is told why and can retry", async () => {
-  for (const [reason, status, words] of [["daily", 429, /150 a day/], ["off", 403, /turned off/], ["paused", 503, /paused until the 1st/]]) {
+  for (const [reason, status, words] of [["daily", 429, /150 a day/], ["account", 429, /your share/], ["off", 403, /turned off/], ["paused", 503, /paused until the 1st/]]) {
     const f = fixture(); f.state.refuse = reason;
     const r = await f.post();
     assert.equal(r.status, status); assert.match((await r.json()).error, words); assert.equal(f.state.calls, 0);

@@ -115,12 +115,15 @@ export async function POST(req:NextRequest){
 
     let ev:{data:{id:string}},job:{data:{id:string}},tries=0;
     if(body.jobId){
-      const row=await supabase.from("ingestion_jobs").select("id,project_id,evidence_id,storage_path,file_name,mime_type,status,extracted_metadata").eq("id",String(body.jobId)).maybeSingle();
+      const row=await supabase.from("ingestion_jobs").select("id,project_id,evidence_id,storage_path,file_name,mime_type,status,extracted_metadata,created_by").eq("id",String(body.jobId)).eq("created_by",user.data.user.id).maybeSingle();
       const j=row.data;
       if(row.error||!j||!j.evidence_id)return NextResponse.json({error:"That document is unavailable."},{status:404});
       if(j.status!=="queued"||!j.storage_path.startsWith(j.project_id+"/"))return NextResponse.json({error:"That document is not waiting to be read."},{status:409});
+      // Only the uploader's own plain upload, read with their own access, so nobody can have someone else read a file for them.
+      const source=await supabase.from("evidence").select("id").eq("id",j.evidence_id).eq("project_id",j.project_id).eq("storage_path",j.storage_path).eq("source_system","file_upload").eq("created_by",user.data.user.id).maybeSingle();
+      if(source.error||!source.data)return NextResponse.json({error:"That document is unavailable."},{status:404});
       // Only one request gets it.
-      const claim=await supabase.from("ingestion_jobs").update({status:"processing",created_at:new Date().toISOString()}).eq("id",j.id).eq("status","queued").select("id").maybeSingle();
+      const claim=await supabase.from("ingestion_jobs").update({status:"processing",created_at:new Date().toISOString()}).eq("id",j.id).eq("status","queued").eq("created_by",user.data.user.id).eq("storage_path",j.storage_path).eq("evidence_id",j.evidence_id).select("id").maybeSingle();
       if(claim.error||!claim.data)return NextResponse.json({error:"That document is already being read."},{status:409});
       // Everything was found last time and only the last step was missed.
       const have=await supabase.from("extraction_candidates").select("id",{count:"exact",head:true}).eq("job_id",j.id);

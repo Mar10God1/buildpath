@@ -1,7 +1,7 @@
 // Core Phase 6 in the database: AI limits, the on/off setting, the nightly jobs and "what changed".
 import assert from 'node:assert/strict';
 import {fullSchemaDb} from './helpers/full-schema-db.mjs';
-import {AI_DAILY_LIMITS,MONTHLY_CAPS_CENTS,AI_COST_CENTS} from '../lib/core/spending-limits.ts';
+import {AI_DAILY_LIMITS,MONTHLY_CAPS_CENTS,AI_COST_CENTS,ACCOUNT_MONTHLY_CENTS} from '../lib/core/spending-limits.ts';
 const db=await fullSchemaDb();
 const q=async(s,a=[])=>(await db.query(s,a)).rows,one=async(s,a=[])=>Object.values((await db.query(s,a)).rows[0]??{})[0];
 const id=x=>'00000000-0000-4000-8000-0000000000'+x,[OWNER,PM,OUT]=['c1','c2','c4'].map(id),[A,B]=['b1','b2'].map(id),ORG=id('a1');
@@ -20,10 +20,14 @@ assert.deepEqual(await map('select feature k,uses v from private.ai_daily_limits
 assert.deepEqual(await map('select service k,monthly_cents v from private.spend_caps'),{...MONTHLY_CAPS_CENTS});
 assert.deepEqual(await map(`select replace(unit,'ai:','') k,cents v from private.spend_unit_costs`),{...AI_COST_CENTS});
 
+assert.deepEqual(await map('select service k,account_cents v from private.spend_caps where account_cents is not null'),{...ACCOUNT_MONTHLY_CENTS});
+
 // Counting, the daily limit (the last use is allowed, the next is not), and refusals cost nothing.
 assert.deepEqual(await use(PM,'text'),{allowed:true});
 assert.equal((await status(PM)).today.text.used,1);
 assert.equal((await status(OWNER)).today.text.used,0,'never anyone else\'s use');
+// Raised here so the daily limit is what stops it; the account's share is tested below.
+await q('update private.spend_caps set account_cents=100000 where account_cents is not null');
 await q('update private.ai_usage set uses=$1 where user_id=$2',[AI_DAILY_LIMITS.text-1,PM]);
 assert.equal((await use(PM,'text')).allowed,true);
 const spent=await one('select cents from private.spend_usage');
@@ -44,6 +48,14 @@ assert.equal((await status(PM)).enabled,false);
 assert.equal((await as(OUT,()=>q('select * from public.user_settings'))).length,0);
 await assert.rejects(()=>as(OUT,()=>q('insert into public.user_settings(user_id) values($1)',[OWNER])),/row-level security/);
 await as(PM,()=>q('update public.user_settings set ai_enabled=true'));
+
+// One account cannot use up the month for everyone, whatever it claims.
+await q('update private.spend_caps set account_cents=$1 where account_cents is not null',[ACCOUNT_MONTHLY_CENTS.ai]);
+const HOG=id('c6');await db.exec(`insert into auth.users(id,email) values('${HOG}','h@example.invalid')`);
+let got=0,last;for(let i=0;i<AI_DAILY_LIMITS.vision;i++){last=await use(HOG,'vision');if(!last.allowed)break;got++;}
+assert.equal(got,Math.floor(ACCOUNT_MONTHLY_CENTS.ai/AI_COST_CENTS.vision));assert.equal(last.reason,'account');
+assert.equal((await use(HOG,'text')).reason,'account','across features');
+assert.equal((await use(OUT,'vision')).allowed,true,'others go on');
 
 // The owner has no daily limit but is still held to the monthly cap.
 await q(`insert into private.account_roles values($1,'owner')`,[OWNER]);
@@ -88,11 +100,16 @@ await q('select private.nightly()');
 assert.equal((await left('companies')).length,5);
 
 // A reading that stalled over an hour ago goes back in line; nothing else does.
-const job=(st,age,path)=>one(`insert into public.ingestion_jobs(project_id,file_name,storage_path,status,created_at) values('${A}','f.pdf',$2,$1,now()-$3::interval) returning id`,[st,path||A+'/f.pdf',age]);
+const upload=async(path,source)=>ins('evidence',{project_id:A,evidence_type:'document',title:'f',storage_path:path,source_system:source,created_by:OWNER});
+const job=async(st,age,path=A+'/f.pdf',source='file_upload',evPath=path,by=OWNER)=>one(`insert into public.ingestion_jobs(project_id,file_name,storage_path,status,created_at,evidence_id,created_by) values('${A}','f.pdf',$2,$1,now()-$3::interval,$4,$5) returning id`,[st,path,age,await upload(evPath,source),by]);
 const stuck=await job('processing','2 hours'),fresh=await job('processing','5 minutes'),done=await job('complete','2 hours'),odd=await job('processing','2 hours',B+'/f.pdf');
+// Recordings, a file that is not the one uploaded, and a job someone else made for it are left alone.
+const kept=[await job('processing','2 hours',A+'/a.m4a','conversation_intelligence'),await job('processing','2 hours',A+'/other.pdf','file_upload',A+'/f.pdf'),await job('processing','2 hours',A+'/f.pdf','file_upload',A+'/f.pdf',PM)];
 assert.equal(await one('select private.requeue_extractions()'),1);
 const st=i=>one('select status from public.ingestion_jobs where id=$1',[i]);
 assert.deepEqual([await st(stuck),await st(fresh),await st(done),await st(odd)],['queued','processing','complete','processing']);
+
+for(const k of kept)assert.equal(await st(k),'processing');
 
 // What changed: only jobs and records the person asking may see.
 const wc=u=>as(u,()=>q(`select * from public.what_changed(now()-interval '1 day')`));
