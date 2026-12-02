@@ -347,6 +347,6 @@ Update the checklist below in this file as phases finish.
 - [x] Phase 4. Field captures filed automatically
 - [x] Phase 5. Duplicates merged automatically
 - [x] Phase 6. AI caps and nightly jobs
-- [ ] Phase 7. Data in
+- [x] Phase 7. Data in
 - [ ] Phase 8. Outsiders on the job
 - [ ] Phase 9. Demo and billing

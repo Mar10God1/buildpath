@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { BuildPathLogo } from "@/components/buildpath-logo";
 import { ConversationIntelligence } from "@/components/conversation-intelligence";
 import { Communications } from "@/components/communications";
+import { DataIn } from "@/components/core/data-in";
 import { Changes } from "@/components/core/changes";
 import { AiHelp, UnfinishedDocuments, WhatChanged, useJobUpkeep } from "@/components/core/job-upkeep";
 import { AdaptiveSettings } from "@/components/adaptive-settings";
@@ -95,6 +96,14 @@ export function Workspace(){
 
  // Reloads the timeline without leaving the section that is open.
  async function refreshEvents(){if(!project)return;const r=await createClient().from("project_events").select("id,event_type,title,description,start_at,end_at,date_precision,status,cost_impact,schedule_impact_days").eq("project_id",project.id).order("start_at",{ascending:true});if(!r.error)setEvents((r.data||[]) as EventRow[])}
+ // After an import or its Undo: everything an import can change, without leaving the section that is open.
+ async function refreshRecords(){if(!project)return;const s=createClient();const[,c,p,v,j]=await Promise.all([refreshEvents(),
+  s.from("companies").select("id,name,company_type,organization_id").eq("organization_id",project.organization_id).order("name"),
+  s.from("people").select("id,first_name,last_name,title,email,company_id").eq("organization_id",project.organization_id).order("last_name"),
+  s.from("vendor_profiles").select("id,legal_name,compliance_status,payment_enrollment_status,contact_name,contact_email").eq("organization_id",project.organization_id).order("created_at",{ascending:false}),
+  s.from("projects").select("id,organization_id,name,address,city,state,project_type,baseline_start,target_finish,original_budget,status,hero_image_url,project_stage,user_role,construction_mode,funding_type,complexity_override").eq("id",project.id).maybeSingle()]);
+  if(!c.error)setCompanies((c.data||[]) as Company[]);if(!p.error)setPeople((p.data||[]) as Person[]);if(!v.error)setVendors((v.data||[]) as VendorSummary[]);
+  if(j.data){const next=j.data as Project;setProject(old=>old?.id===next.id?next:old);setProjects(list=>list.map(x=>x.id===next.id?next:x))}}
  useJobUpkeep(project?.id,project?.organization_id,refreshEvents);
  async function logout(){await createClient().auth.signOut();window.location.href="/login"}
  if(loading&&!project)return <main className="setup-shell"><section className="setup-card"><p>Loading your job…</p></section></main>;
@@ -132,13 +141,14 @@ export function Workspace(){
    {section==="Timeline"&&access.view_timeline&&<Timeline project={project} events={events} canEdit={access.edit_timeline} refresh={()=>load(project)}/>}
    {section==="Ask BuildPath"&&access.view_timeline&&<Ask project={project} companies={companies} evidence={evidence} events={events}/>}
    {section==="People & Companies"&&access.view_people&&<PeopleCompanies project={project} companies={companies} people={people} canManage={access.manage_people} refresh={()=>load(project)}/>}
+   {section==="People & Companies"&&access.manage_people&&<DataIn key={project.organization_id} organizationId={project.organization_id} refresh={refreshRecords}/>}
    {section==="Documents"&&access.view_documents&&<Documents project={project} evidence={evidence} canUpload={access.upload_documents} refresh={()=>load(project)}/>}
    {section==="Conversations"&&access.view_documents&&<ConversationIntelligence key={project.id} projectId={project.id}/>}
    {section==="Changes"&&access.view_timeline&&<Changes key={project.id} projectId={project.id} refresh={refreshEvents}/>}
    {section==="Costs"&&access.view_costs&&<Costs project={project} events={events}/>}
    {section==="Schedule"&&access.view_timeline&&<Schedule project={project} events={events}/>}
    {section.startsWith("Adaptive:")&&moduleAllowed(section.slice(9) as ModuleKey,access)&&<AdaptivePlaceholder moduleKey={section.slice(9) as ModuleKey} project={adaptiveProject} events={events} evidence={evidence}/>}
-   {section==="Project Data"&&access.manage_project&&<><AdaptiveSettings project={adaptiveProject} requirements={requirements} modules={adaptiveModules} companyCount={companies.length} documentCount={evidence.length} refresh={()=>load(project)}/><ProjectData project={project} companies={companies} refresh={()=>load(project)}/></>}
+   {section==="Project Data"&&access.manage_project&&<><AdaptiveSettings project={adaptiveProject} requirements={requirements} modules={adaptiveModules} companyCount={companies.length} documentCount={evidence.length} refresh={()=>load(project)}/><DataIn key={project.id} projectId={project.id} refresh={refreshRecords}/><ProjectData project={project} companies={companies} refresh={()=>load(project)}/></>}
   {section==="Access & Roles"&&access.manage_access&&<ProjectAccessAdmin projectId={project.id}/>}
   </main>
  </div>
