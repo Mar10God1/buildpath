@@ -6,6 +6,7 @@ import {BlueprintSet,UploadRequest,contentTypeFor,disciplineFromSheetNumber,form
 import {availableProviders,resolveAdapter} from '../lib/ingestion/core/registry.ts';
 import {openPdf,splitPages} from '../lib/ingestion/processors/pdfSplitter.ts';
 import {processSet} from '../lib/ingestion/core/pipeline.ts';
+import {planFileProblem} from '../lib/ingestion/client.ts';
 import {normalizeTitleBlock} from '../lib/ingestion/processors/titleBlockOcr.ts';
 
 const id=x=>'00000000-0000-4000-8000-0000000000'+x,[ORG,JOB,SET]=['a1','b1','d1'].map(id);
@@ -20,6 +21,9 @@ assert.equal(UploadRequest.safeParse({projectId:'nope',fileName:'a.pdf',fileSize
 const setRow={id:SET,organization_id:ORG,project_id:JOB,source_provider:'upload',external_set_id:null,name:'Permit set',status:'pending',file_format:'pdf',raw_file_path:rawSetPath(JOB,SET,'pdf'),file_name:'Permit set.pdf',file_size:'1234',error:null,processing_started_at:null,synced_at:null,metadata:{}};
 const set0=setFromRow(setRow);assert.equal(set0.tenantId,ORG);assert.equal(set0.fileSize,1234);assert.equal(BlueprintSet.safeParse({...set0,status:'done'}).success,false);
 assert.throws(()=>sheetFromRow({id:id('e1'),set_id:SET,sheet_number:'',discipline:'Other',file_format:'pdf',raw_file_path:'x',title_block_status:'pending'}),'a sheet needs a number');
+// What the browser refuses before sending anything
+assert.equal(planFileProblem({name:'set.pdf',size:10}),null);assert.match(planFileProblem({name:'notes.docx',size:10}),/PDF, DWG/);
+assert.match(planFileProblem({name:'set.pdf',size:0}),/empty/);assert.match(planFileProblem({name:'set.pdf',size:201*1024*1024}),/200 MB/);
 // Registry
 assert.deepEqual(availableProviders(),['upload']);assert.equal(resolveAdapter('upload').providerName,'upload');
 assert.equal(resolveAdapter('procore'),null,'a source that is not built yet');assert.equal(resolveAdapter('../etc'),null);

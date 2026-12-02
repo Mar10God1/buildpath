@@ -30,7 +30,7 @@ function moduleAllowed(key:ModuleKey, permissions:PermissionSet){
  if(key==="communications")return permissions.view_documents;
  if(key==="home")return permissions.view_project;
  if(key==="timeline"||key==="schedule"||key==="ask"||key==="changes")return permissions.view_timeline;
- if(key==="documents")return permissions.view_documents;
+ if(key==="documents"||key==="plans")return permissions.view_documents;
  if(key==="cost")return permissions.view_costs;
  if(key==="people")return permissions.view_people;
  if(key==="project_data")return permissions.manage_project;
@@ -56,7 +56,7 @@ function moduleSection(key:ModuleKey){
 }
 
 // Modules that have their own full page.
-const PAGE_LINKS:Partial<Record<ModuleKey,string>>={vendors:"/vendors",change_orders:"/change-orders",daily_reports:"/daily-logs"};
+const PAGE_LINKS:Partial<Record<ModuleKey,string>>={vendors:"/vendors",change_orders:"/change-orders",daily_reports:"/daily-logs",plans:"/plans"};
 
 function money(v:number|null|undefined){if(v==null)return"Not set";return new Intl.NumberFormat("en-US",{style:"currency",currency:"USD",maximumFractionDigits:0}).format(v)}
 function fmtDate(v:string|null|undefined){if(!v)return"Not set";const d=new Date(v.includes("T")?v:v+"T12:00:00");return d.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"})}
