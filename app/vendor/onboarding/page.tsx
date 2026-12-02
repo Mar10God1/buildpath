@@ -20,7 +20,7 @@ export default function VendorOnboardingPage(){
   const i=ir.data as Invite;setInvite(i);
   await s.from("vendor_invites").update({status:i.status==="sent"?"opened":i.status,opened_at:new Date().toISOString()}).eq("id",i.id);
   const[v,r,resp]=await Promise.all([
-   s.from("vendor_profiles").select("id,legal_name,dba_name,ein,tax_classification,contact_name,contact_email,contact_phone,payment_enrollment_status,compliance_status").eq("id",i.vendor_id).single(),
+   s.rpc("vendor_onboarding_profile",{p_invite:i.id}),
    s.from("vendor_requirements").select("id,label,field_key,requirement_type,help_text,is_required,document_type,expires,sort_order").eq("template_id",i.template_id).order("sort_order"),
    s.from("vendor_responses").select("requirement_id,response_text,response_json").eq("invite_id",i.id)
   ]);
@@ -36,8 +36,8 @@ export default function VendorOnboardingPage(){
   if(rows.length){const rr=await s.from("vendor_responses").upsert(rows,{onConflict:"invite_id,requirement_id"});if(rr.error){setMsg(rr.error.message);return}}
   const fieldMap:any={};
   reqs.forEach(r=>{const val=String(f.get(r.id)||"");if(["legal_name","dba_name","ein","tax_classification","contact_name","contact_email","contact_phone"].includes(r.field_key))fieldMap[r.field_key]=val||null});
-  await s.from("vendor_profiles").update({...fieldMap,compliance_status:"submitted",updated_at:new Date().toISOString()}).eq("id",vendor.id);
-  await s.from("vendor_invites").update({status:"submitted",submitted_at:new Date().toISOString()}).eq("id",invite.id);
+  const sub=await s.rpc("submit_vendor_onboarding",{p_invite:invite.id,p_fields:fieldMap});
+  if(sub.error){setMsg(sub.error.message);return}
   setMsg("Your onboarding information has been submitted.");load();
  }
 
