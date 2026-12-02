@@ -651,3 +651,9 @@ a{color:inherit}
 .log-row .approval-code{flex:0 0 auto;width:38px;font-size:10px}
 .adaptive-tags>a{display:flex;flex-direction:column;gap:2px;border:1px solid #e1e0dc;background:#faf9f6;border-radius:5px;padding:8px 10px;min-width:140px;text-align:left;color:var(--text);text-decoration:none}
 .adaptive-tags>a:hover{border-color:#efb58d;background:#fff8f2}
+/* Core: locked fields (components/core/field-locks.tsx) */
+.field-locks{margin-top:18px}.co-editor .field-locks{border-top:1px solid #e6e5e2;padding-top:16px}
+.field-locks .module-control-list>div{grid-template-columns:1fr auto}
+.field-locks .module-control-list strong{font-size:12px}.field-locks .module-control-list small{font-size:11px}
+.field-locks .lock-finding{color:#8a4b12;background:#fff4ec;border-radius:5px;padding:5px 7px;margin-top:3px}
+@media print{.field-locks{display:none}}
