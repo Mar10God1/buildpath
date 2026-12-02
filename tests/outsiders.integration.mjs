@@ -1,0 +1,56 @@
+// Core Phase 8 in the database: outsiders see only their slice.
+import assert from 'node:assert/strict';
+import {fullSchemaDb} from './helpers/full-schema-db.mjs';
+const db=await fullSchemaDb();
+const q=async(s,a=[])=>(await db.query(s,a)).rows,one=async(s,a=[])=>Object.values((await db.query(s,a)).rows[0]??{})[0];
+const id=x=>'00000000-0000-4000-8000-0000000000'+x,[OWNER,PM,CLIENT,SUB]=['c1','c2','c3','c4'].map(id),[A,B]=['b1','b2'].map(id),ORG=id('a1');
+await db.exec(`insert into auth.users(id,email,email_confirmed_at) values('${OWNER}','o@example.invalid',now()),('${PM}','p@example.invalid',now()),('${CLIENT}','c@example.invalid',now()),('${SUB}','s@example.invalid',now());
+insert into public.organizations(id,name,created_by) values('${ORG}','One','${OWNER}');
+insert into public.organization_members(organization_id,user_id,role) values('${ORG}','${OWNER}','owner'),('${ORG}','${PM}','member');
+insert into public.projects(id,organization_id,name,original_budget,created_by) values('${A}','${ORG}','A',900,'${OWNER}'),('${B}','${ORG}','B',1,'${OWNER}');
+insert into public.project_activities(project_id,name,trade,planned_start,planned_finish,percent_complete,notes) values('${A}','Wire','Electrical','2026-01-01','2026-01-02',50,'SECRET'),('${A}','Roof','Roofing','2026-01-03','2026-01-04',0,'SECRET'),('${B}','Other','Electrical','2026-01-01','2026-01-02',0,null);
+insert into public.change_orders(id,project_id,number,title,amount,status,reason,line_items) values('${id('d1')}','${A}',1,'Sent',10,'sent','SECRET','[{"sub":"SECRET"}]'),('${id('d2')}','${A}',2,'Draft',20,'draft','SECRET','[]'),('${id('d3')}','${B}',1,'Elsewhere',5,'sent',null,'[]');
+insert into public.evidence(id,project_id,evidence_type,title,storage_path,created_by) values('${id('e1')}','${A}','inspection','Report','${A}/r.pdf','${OWNER}'),('${id('e2')}','${A}','document','Bid','${A}/bid.pdf','${OWNER}'),('${id('e3')}','${A}','document','Injury','${A}/inj.pdf','${OWNER}');
+insert into public.field_submissions(project_id,submitted_by,submission_type,media_type,storage_path,evidence_id) values('${A}','${OWNER}','progress','image/jpeg','${A}/p.jpg',null),('${A}','${OWNER}','incident','image/jpeg','${A}/i.jpg','${id('e3')}');`);
+const as=async(u,fn)=>{await db.exec(`select set_config('request.jwt.claim.sub','${u}',false);set role authenticated`);try{return await fn();}finally{await db.exec(`reset role;select set_config('request.jwt.claim.sub','',false)`);}};
+const invite=(u,e,kind,level,s=null,trade=null,p=A)=>as(u,()=>one('select public.invite_guest($1,$2,$3,$4,$5,$6,$7)',[p,e,'N',kind,level,s,trade]));
+const accept=(u,t)=>as(u,()=>one('select public.accept_guest_invite($1)',[t])),view=(u,g)=>as(u,()=>one('select public.guest_view($1)',[g]));
+const share=(g,k,i,on=true)=>as(OWNER,()=>q('select public.share_item($1,$2,$3,$4)',[g,k,i,on])),file=(u,b,p)=>as(u,()=>one('select private.guest_file($1,$2)',[b,p]));
+// Only an access manager invites; only the invited, confirmed email accepts, once.
+for(const u of [PM,CLIENT])await assert.rejects(()=>invite(u,'x@example.invalid','client','money'),/do not have access/);
+let c=await invite(OWNER,' C@example.invalid ','client','basics');
+await assert.rejects(()=>accept(SUB,c.token),/not valid/);await assert.rejects(()=>accept(CLIENT,'x'),/not valid/);await assert.rejects(()=>accept(CLIENT,null),/not valid/);
+await db.exec(`update auth.users set email_confirmed_at=null where id='${CLIENT}'`);await assert.rejects(()=>accept(CLIENT,c.token),/not valid/);await db.exec(`update auth.users set email_confirmed_at=now() where id='${CLIENT}'`);
+await db.exec(`update public.project_guests set expires_at=now()-interval '1 day'`);await assert.rejects(()=>accept(CLIENT,c.token),/not valid/);
+const old=c.token;c=await invite(OWNER,'c@example.invalid','client','basics');await assert.rejects(()=>accept(CLIENT,old),/not valid/);
+await accept(CLIENT,c.token);await assert.rejects(()=>accept(CLIENT,c.token),/not valid/);
+await assert.rejects(()=>as(OWNER,()=>q('select token_hash from public.project_guests')),/permission/);
+// Basics: no money, no internal words, and no table at all.
+let v=await view(CLIENT,c.id);assert.equal(v.schedule.length,2);assert.equal(v.progress,25);assert.equal(v.photos.length,1);assert.deepEqual(v.change_orders,[]);assert.equal('contract' in v,false);assert.doesNotMatch(JSON.stringify(v),/SECRET|Bid|Injury/);
+for(const t of ['projects','project_activities','change_orders','evidence','field_submissions','project_guests','guest_item_shares','companies','people','vendor_profiles'])assert.equal((await as(CLIENT,()=>q(`select id from public.${t}`))).length,0,t);
+await assert.rejects(()=>view(SUB,c.id),/not shared/);await assert.rejects(()=>view(OWNER,c.id),/not shared/);
+// Money: sent change orders only.
+await as(OWNER,()=>q('select public.set_guest_access($1,$2)',[c.id,'money']));
+v=await view(CLIENT,c.id);assert.deepEqual(v.change_orders.map(x=>x.title),['Sent']);assert.equal(v.contract,900);assert.doesNotMatch(JSON.stringify(v),/SECRET/);
+for(const u of [PM,CLIENT])await assert.rejects(()=>as(u,()=>q('select public.set_guest_access($1,$2)',[c.id,'money'])),/not be found/);
+// One item, without the rest of the job.
+await as(OWNER,()=>q('select public.set_guest_access($1,$2)',[c.id,'custom']));
+await share(c.id,'change_order',id('d1'));await share(c.id,'document',id('e1'));
+for(const [k,i] of [['change_order',id('d2')],['change_order',id('d3')],['document',id('e3')],['document',id('d1')],['x',id('e1')]])await assert.rejects(()=>share(c.id,k,i),/cannot be shared/);
+v=await view(CLIENT,c.id);assert.deepEqual(Object.keys(v).sort(),['change_orders','documents','kind','name','sections']);assert.deepEqual(v.documents.map(d=>d.title),['Report']);
+assert.deepEqual([await file(CLIENT,'project-evidence',A+'/r.pdf'),await file(CLIENT,'project-evidence',A+'/bid.pdf'),await file(CLIENT,'project-evidence',A+'/inj.pdf'),await file(CLIENT,'field-capture',A+'/p.jpg'),await file(SUB,'project-evidence',A+'/r.pdf')],[true,false,false,false,false]);
+await as(OWNER,()=>q('select public.set_guest_access($1,$2)',[c.id,'basics']));
+assert.deepEqual([await file(CLIENT,'field-capture',A+'/p.jpg'),await file(CLIENT,'field-capture',A+'/i.jpg')],[true,false]);
+await share(c.id,'document',id('e1'),false);assert.equal(await file(CLIENT,'project-evidence',A+'/r.pdf'),false);
+// A sub sees only their trade, never money.
+await assert.rejects(()=>invite(OWNER,'s@example.invalid','sub','basics'),/project_guests_sub/);
+await assert.rejects(()=>invite(OWNER,'s@example.invalid','sub','custom',['contract'],'Electrical'),/project_guests_sub/);
+const s=await invite(OWNER,'s@example.invalid','sub','money',null,' electrical ');await accept(SUB,s.token);
+v=await view(SUB,s.id);assert.deepEqual(v.schedule.map(x=>x.name),['Wire']);assert.equal('contract' in v,false);assert.deepEqual(v.change_orders,[]);
+assert.equal((await as(SUB,()=>q('select * from public.my_guest_jobs()'))).length,1);
+// Taken away: everything stops at once.
+for(const u of [PM,SUB])await assert.rejects(()=>as(u,()=>q('select public.revoke_guest($1)',[c.id])),/not be found/);
+await as(OWNER,()=>q('select public.revoke_guest($1)',[c.id]));
+await assert.rejects(()=>view(CLIENT,c.id),/not shared/);assert.equal(await file(CLIENT,'field-capture',A+'/p.jpg'),false);
+await assert.rejects(()=>as(OWNER,()=>q(`insert into public.project_guests(project_id,email,kind,level) values('${A}','z@z.zz','client','money')`)),/permission/);
+console.log('outsiders in the database: ok');
