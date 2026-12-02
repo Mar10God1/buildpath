@@ -7,7 +7,12 @@
     "build": "next build",
     "start": "next start",
     "test:conversations": "node --experimental-strip-types --test tests/conversation-intelligence.test.mjs",
-    "test:verticals": "node --experimental-strip-types --no-warnings --import ./tests/resolve-ts.mjs --test tests/verticals-engines.test.ts"
+    "test:verticals": "node --experimental-strip-types --no-warnings --import ./tests/resolve-ts.mjs --test tests/verticals-engines.test.ts",
+    "typecheck": "tsc --noEmit",
+    "test:migrations": "node tests/migrations-layout.test.cjs",
+    "test:integration": "node tests/baseline.integration.mjs",
+    "test:db": "npm run test:migrations && npm run test:integration",
+    "db:snapshot": "node scripts/schema-snapshot.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.131.0",
@@ -19,6 +24,7 @@
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
