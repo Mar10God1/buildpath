@@ -8,7 +8,7 @@ import { openPdf, splitPages } from "../processors/pdfSplitter";
 import { translateCad } from "../processors/cadTranslator";
 import type { TitleBlockReader } from "../processors/titleBlockOcr";
 import type { BlueprintSet, BlueprintSheet, FileFormat, SetStatus, TitleBlock, TitleBlockStatus } from "./schema";
-import { sheetPath } from "./schema";
+import { inSetFolder, rawSetPath, sheetPath } from "./schema";
 
 export type SheetDraft = {
   setId: string;
@@ -52,6 +52,8 @@ export async function processSet(store: PipelineStore, setId: string, opts: Proc
     const set = await store.getSet(setId);
     if (!set) throw new Error("Plan set not found.");
     if (!set.rawFileUrl) throw new Error("This plan set has no file.");
+    // The file is read with the access of whoever asked, so it must be this set's own file and nothing else.
+    if (set.rawFileUrl !== rawSetPath(set.projectId, set.id, set.fileFormat)) throw new Error("This plan set's file is not where it should be.");
     let sheets = await store.listSheets(setId);
 
     if (set.fileFormat === "pdf") {
@@ -92,6 +94,7 @@ export async function processSet(store: PipelineStore, setId: string, opts: Proc
     const readOne = async (sheet: BlueprintSheet) => {
       if (!reader) return store.saveTitleBlock(sheet, "skipped", null, "No title block reader is set up.");
       try {
+        if (!inSetFolder(sheet.rawFileUrl, set.projectId, set.id)) throw new Error("This sheet's file is not in its plan set.");
         const block = await reader(await store.signedUrl(sheet.rawFileUrl, 600));
         await store.saveTitleBlock(sheet, block ? "read" : "unreadable", block);
       } catch (e) {

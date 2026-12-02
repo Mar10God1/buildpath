@@ -4,8 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { AppSidebar } from "@/components/app-sidebar";
 import { getProjectVisual } from "@/lib/project-visuals";
-import { PLAN_ACCEPT, removePlanSet, saveSheetEdit, startReading, uploadPlanFile, type SheetEdit, type UploadStage } from "@/lib/ingestion/client";
-import { DISCIPLINES, PLANS_BUCKET, type Discipline } from "@/lib/ingestion/core/schema";
+import { PLAN_ACCEPT, loadSheets, removePlanSet, saveSheetEdit, startReading, uploadPlanFile, type SheetEdit, type UploadStage } from "@/lib/ingestion/client";
+import { DISCIPLINES, PLANS_BUCKET, inSetFolder, type Discipline } from "@/lib/ingestion/core/schema";
 
 type Project = { id: string; name: string; project_type: string | null; hero_image_url: string | null };
 type PlanSet = {
@@ -57,9 +57,8 @@ export default function PlansPage() {
     setSets(list);
     if (!picked.current || !list.some((x) => x.id === picked.current)) { picked.current = list[0]?.id ?? null; setSelected(picked.current); }
     if (!picked.current) { setSheets([]); return; }
-    const sh = await s.from("blueprint_sheets").select("id,page_number,sheet_number,sheet_title,discipline,revision,revision_date,file_format,web_viewable_path,title_block_status")
-      .eq("set_id", picked.current).order("page_number").limit(2000);
-    if (!sh.error) setSheets((sh.data || []) as Sheet[]);
+    const sh = await loadSheets<Sheet>(s, picked.current, "id,page_number,sheet_number,sheet_title,discipline,revision,revision_date,file_format,web_viewable_path,title_block_status");
+    if (sh) setSheets(sh);
   }, []);
 
   useEffect(() => {
@@ -127,7 +126,8 @@ export default function PlansPage() {
     setSaving(false);
   }
   async function open(sheet: Sheet) {
-    if (!sheet.web_viewable_path) return;
+    if (!sheet.web_viewable_path || !project || !selected) return;
+    if (!inSetFolder(sheet.web_viewable_path, project.id, selected)) { setMsg("That sheet could not be opened."); return; }
     // Opened before the link is ready, so the browser treats it as the person's own click.
     const tab = window.open("", "_blank");
     const signed = await createClient().storage.from(PLANS_BUCKET).createSignedUrl(sheet.web_viewable_path, 600);
@@ -140,7 +140,9 @@ export default function PlansPage() {
   const current = sets.find((x) => x.id === selected) || null;
   const counts = new Map<string, number>();
   for (const s of sheets) counts.set(s.discipline, (counts.get(s.discipline) || 0) + 1);
-  const shown = discipline === "All" ? sheets : sheets.filter((s) => s.discipline === discipline);
+  // A filter with nothing left in it (its last sheet was just changed) falls back to everything.
+  const filter = counts.has(discipline) ? discipline : "All";
+  const shown = filter === "All" ? sheets : sheets.filter((s) => s.discipline === filter);
   const unread = sheets.filter((s) => s.title_block_status === "pending").length;
   const total = current?.metadata?.pageCount || sheets.length;
 
@@ -186,7 +188,7 @@ export default function PlansPage() {
           {current.status === "processing" && !stopped(current) && <div className="plans-note"><span>{sheets.length < total || !sheets.length ? `Splitting into sheets… ${sheets.length}${total ? " of " + total : ""}` : `Reading title blocks… ${sheets.length - unread} of ${sheets.length}`}</span></div>}
           {sheets.length > 0 && <>
             {counts.size > 1 && <div className="plans-filters" role="group" aria-label="Filter by discipline">{["All", ...DISCIPLINES.filter((d) => counts.has(d))].map((d) =>
-              <button key={d} className={d === discipline ? "active" : ""} aria-pressed={d === discipline} onClick={() => setDiscipline(d)}>{d} ({d === "All" ? sheets.length : counts.get(d)})</button>)}</div>}
+              <button key={d} className={d === filter ? "active" : ""} aria-pressed={d === filter} onClick={() => setDiscipline(d)}>{d} ({d === "All" ? sheets.length : counts.get(d)})</button>)}</div>}
             <div className="plans-table" role="table">
               <div className="plans-row plans-head" role="row"><span role="columnheader">Sheet</span><span role="columnheader">Title</span><span role="columnheader">Discipline</span><span role="columnheader">Revision</span><span /></div>
               {shown.map((s) => editing?.id === s.id ? <form className="plans-row editing" role="row" key={s.id} onSubmit={(e) => { e.preventDefault(); void save(); }}>

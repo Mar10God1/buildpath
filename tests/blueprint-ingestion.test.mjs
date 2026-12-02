@@ -2,7 +2,7 @@
 // run against a store in memory. Nothing here touches Supabase or Claude.
 import assert from 'node:assert/strict';
 import {PDFDocument} from 'pdf-lib';
-import {BlueprintSet,UploadRequest,contentTypeFor,disciplineFromSheetNumber,formatFromFileName,rawSetPath,setFromRow,sheetFromRow,sheetPath} from '../lib/ingestion/core/schema.ts';
+import {BlueprintSet,UploadRequest,inSetFolder,contentTypeFor,disciplineFromSheetNumber,formatFromFileName,rawSetPath,setFromRow,sheetFromRow,sheetPath} from '../lib/ingestion/core/schema.ts';
 import {availableProviders,resolveAdapter} from '../lib/ingestion/core/registry.ts';
 import {openPdf,splitPages} from '../lib/ingestion/processors/pdfSplitter.ts';
 import {processSet} from '../lib/ingestion/core/pipeline.ts';
@@ -26,6 +26,9 @@ assert.equal(planFileProblem({name:'set.pdf',size:10}),null);assert.match(planFi
 assert.match(planFileProblem({name:'set.pdf',size:0}),/empty/);assert.match(planFileProblem({name:'set.pdf',size:201*1024*1024}),/200 MB/);
 assert.deepEqual(checkSheetEdit({sheetNumber:' A-101 ',sheetTitle:'First  Floor Plan ',discipline:'Architectural',revision:' Rev 2'}),{ok:true,value:{sheetNumber:'A-101',sheetTitle:'First Floor Plan',discipline:'Architectural',revision:'Rev 2'}});
 assert.equal(checkSheetEdit({sheetNumber:'  ',sheetTitle:'x',discipline:'Other',revision:''}).ok,false,'a sheet needs a number');assert.equal(checkSheetEdit({sheetNumber:'A1',sheetTitle:'',discipline:'Plumbing',revision:''}).ok,false);
+// A file belongs to a set only when it is inside that set's folder.
+assert.ok(inSetFolder(sheetPath(JOB,SET,3),JOB,SET));assert.ok(inSetFolder(rawSetPath(JOB,SET,'dwg'),JOB,SET));
+for(const bad of [null,'',`${ORG}/${SET}/source.pdf`,`${JOB}/${ORG}/sheets/0001.pdf`,`${JOB}/${SET}/../${ORG}/source.pdf`,`${JOB}/${SET}//x.pdf`,`${JOB}/${SET}/`,`${JOB}/${SET}`])assert.equal(inSetFolder(bad,JOB,SET),false,String(bad));
 // Registry
 assert.deepEqual(availableProviders(),['upload']);assert.equal(resolveAdapter('upload').providerName,'upload');
 assert.equal(resolveAdapter('procore'),null,'a source that is not built yet');assert.equal(resolveAdapter('../etc'),null);
@@ -71,4 +74,9 @@ assert.equal(r.status,'ready');assert.equal(m.sheets.length,1);assert.equal(m.sh
 // A bad file fails the set with a reason a person can read.
 m=memory(setRow,new TextEncoder().encode('junk'));r=await processSet(m.store,SET,{reader});assert.equal(r.status,'failed');assert.match(m.set.error,/could not be read as a PDF/);
 m=memory(setRow,three);m.files.clear();r=await processSet(m.store,SET,{reader});assert.equal(m.set.status,'failed');assert.match(m.set.error,/could not be found/);
+// A set pointed at another job's file is never read, whoever asks.
+m=memory({...setRow,raw_file_path:`${ORG}/${SET}/source.pdf`},three);r=await processSet(m.store,SET,{reader});assert.equal(r.status,'failed');assert.equal(m.downloads,0);assert.equal(m.puts,0);assert.match(m.set.error,/not where it should be/);
+// A sheet pointed at another job's file is never sent to be read.
+m=memory(setRow,three);await processSet(m.store,SET,{reader:null});let asked=[];m.sheets=m.sheets.map((x,i)=>({...x,titleBlockStatus:'pending',rawFileUrl:i===0?`${ORG}/${SET}/sheets/0001.pdf`:x.rawFileUrl}));m.set={...m.set,status:'processing'};
+r=await processSet(m.store,SET,{reader:async u=>{asked.push(u);return null;}});assert.equal(asked.length,2);assert.ok(asked.every(u=>u.includes(JOB+'/'+SET+'/')));assert.equal(m.sheets[0].titleBlockStatus,'unreadable');
 console.log('PASS blueprint ingestion: shapes, registry, title blocks, splitter, pipeline');
