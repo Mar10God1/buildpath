@@ -236,11 +236,30 @@ begin
  others:=array_remove(h.record_ids,h.keep_id);
  execute format('select to_jsonb(x) from public.%I x where id=$1 for update',h.source_table) into cur using h.keep_id;
  if cur is null then raise exception 'The record these were merged into is gone.'; end if;
+ -- Newest first: a later merge that moved the same link or person is undone before this one, or a link would be left behind.
+ if exists(select 1 from public.record_merge_history m, jsonb_array_elements(m.before_state) l, jsonb_array_elements(h.before_state) e
+   where m.id<>h.id and m.undone_at is null and not m.kept_apart and m.created_at>h.created_at
+    and coalesce(m.organization_id,(select p.organization_id from public.projects p where p.id=m.project_id))
+      =coalesce(h.organization_id,(select p.organization_id from public.projects p where p.id=h.project_id))
+    and l.value->'row'->>'id'=e.value->'row'->>'id'
+    and replace(l.value->>'t','people_company','people')=replace(e.value->>'t','people_company','people')) then
+  raise exception 'A later merge changed the same records. Undo that one first.'; end if;
+ -- As they are now too: an event can have become a safety incident since.
+ if not private.can_merge(h.source_table,cur) then raise exception 'You do not have access to undo that merge.'; end if;
+ for rec in execute format('select to_jsonb(x) j from public.%I x where id=any($1) order by id for update',h.source_table) using others loop
+  if not private.can_merge(h.source_table,rec.j) then raise exception 'You do not have access to undo that merge.'; end if;
+ end loop;
  if cur->>'merged_into_id' is not null then raise exception 'This was merged again later. Undo that merge first.'; end if;
  execute format('select count(*) from (select 1 from public.%I where id=any($1) and merged_into_id=$2 for update) x',h.source_table) into n using others,h.keep_id;
  if n<>cardinality(others) then raise exception 'One of the merged copies is gone, so this cannot be undone.'; end if;
  for rec in select e.value v from jsonb_array_elements(h.before_state) e where e.value->>'t' not in (h.source_table,'people_company') loop
   if not private.can_move_link(rec.v->>'t',rec.v->'row') then raise exception 'This merge moved links on a job you cannot edit.'; end if;
+ end loop;
+ for rec in select e.value v from jsonb_array_elements(h.before_state) e where e.value->>'t' in ('project_participants','vendor_profiles','relationships','people_company') loop
+  t:=case rec.v->>'t' when 'people_company' then 'people' else rec.v->>'t' end;
+  execute format('select to_jsonb(x) from public.%I x where id=$1 for update',t) into bj using (rec.v->'row'->>'id')::uuid;
+  if bj is not null and not (case when t='people' then private.can_merge('people',bj) else private.can_move_link(t,bj) end) then
+   raise exception 'This merge moved links on a job you cannot edit.'; end if;
  end loop;
 
  prior:=coalesce(current_setting('buildpath.writer',true),'');

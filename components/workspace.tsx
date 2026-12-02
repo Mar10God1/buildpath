@@ -228,7 +228,7 @@ function Timeline({project,events,canEdit,refresh}:{project:Project;events:Event
   const startDate=String(f.get("date")||"");
   const endDate=String(f.get("end_date")||"");
   if(endDate && (!startDate || endDate<startDate)){setErr("The end date must be on or after the event start date.");return}
-  const repeat=existingMatch("project_events",{project_id:project.id,event_type:String(f.get("type")||"project"),title:String(f.get("title")||""),description:String(f.get("description")||""),start_at:startDate?startDate+"T12:00:00":null,end_at:endDate?endDate+"T12:00:00":null,date_precision:"day"},events.map(x=>({...x,project_id:project.id,date_precision:"day"})) as unknown as DuplicateRow[]);
+  const repeat=existingMatch("project_events",{project_id:project.id,event_type:String(f.get("type")||"project"),title:String(f.get("title")||""),description:String(f.get("description")||""),start_at:startDate?startDate+"T12:00:00":null,end_at:endDate?endDate+"T12:00:00":null,date_precision:"day",cost_impact:f.get("cost")?Number(f.get("cost")):null,schedule_impact_days:f.get("days")?Number(f.get("days")):null},events.map(x=>({...x,project_id:project.id,date_precision:"day"})) as unknown as DuplicateRow[]);
   if(repeat?.obvious){setErr("That event is already on the timeline for that day. Change the title if it happened twice.");return}
   const r=await createClient().from("project_events").insert({
    project_id:project.id,event_type:String(f.get("type")||"project"),

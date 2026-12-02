@@ -76,7 +76,7 @@ await own(()=>q('delete from public.locked_fields'));
 // Two merges in a row come apart newest first.
 const p=await Promise.all(['a@x.co',null,null].map((email,i)=>i)).then(async()=>{const r=[];for(const e of ['a@x.co',null,null])r.push(await ins('people',{organization_id:ORG,first_name:'Sam',last_name:'Lee',email:e}));return r;});
 const h1=await merge(OWNER,'people',p[1],[p[2]]),h2=await merge(OWNER,'people',p[0],[p[1]]);
-await assert.rejects(()=>undo(OWNER,h1),/merged again later/);
+await assert.rejects(()=>undo(OWNER,h1),/later merge|merged again later/);
 await undo(OWNER,h2);await undo(OWNER,h1);
 assert.equal(await one('select count(*)::int from public.people where merged_into_id is not null'),0);
 // Kept apart by a person: not merged automatically.
@@ -91,4 +91,27 @@ await assert.rejects(()=>merge(OWNER,'project_events',ev,[eb]),/different jobs/)
 const s0=await snap(),he=await merge(PM,'project_events',ev,[e2]);
 assert.equal(+await one('select cost_impact from public.project_events where id=$1',[ev]),50);
 await undo(PM,he);assert.equal(await snap(),s0);
+// An event that became a safety incident after the merge: undoing it needs safety access, whichever copy changed.
+const hs=await merge(PM,'project_events',ev,[e2]);
+for(const x of [ev,e2]){
+ await q(`update public.project_events set event_type='injury' where id=$1`,[x]);
+ await assert.rejects(()=>undo(PM,hs),/access/);
+ assert.equal(+await one('select cost_impact from public.project_events where id=$1',[ev]),50);
+ await q(`update public.project_events set event_type='project' where id=$1`,[x]);
+}
+// A moved link that now belongs to a job the person cannot edit stays put.
+const k3=await ins('project_events',{project_id:A,event_type:'project',title:'Slab'}),c3=await ins('project_events',{project_id:A,event_type:'project',title:'Slab'});
+const rel=await ins('relationships',{project_id:A,from_type:'project_event',from_id:c3,relationship_type:'follows',to_type:'project_event',to_id:ev});
+const hl=await merge(PM,'project_events',k3,[c3]);
+await q('update public.relationships set project_id=$1 where id=$2',[B,rel]);
+await assert.rejects(()=>undo(PM,hl),/job you cannot edit/);
+assert.equal(await one('select from_id from public.relationships where id=$1',[rel]),k3);
+await undo(OWNER,hl);
+// A company merge and a later person merge share a link: they come apart newest first and nothing is left behind.
+const [ck,cc]=[await ins('companies',{organization_id:ORG,name:'Zed Roofing'}),await ins('companies',{organization_id:ORG,name:'Zed Roofing LLC'})];
+const [pk,pc]=[await ins('people',{organization_id:ORG,first_name:'Ana',last_name:'Paz',email:'z@x.co'}),await ins('people',{organization_id:ORG,first_name:'Ana',last_name:'Paz',email:'z@x.co'})];
+await ins('project_participants',{project_id:A,company_id:cc,person_id:pc,role:'roofer'});
+const z0=await snap(),z1=await merge(OWNER,'companies',ck,[cc]),z2=await merge(OWNER,'people',pk,[pc]);
+await assert.rejects(()=>undo(OWNER,z1),/later merge/);
+await undo(OWNER,z2);await undo(OWNER,z1);assert.equal(await snap(),z0);
 console.log('record merges in the database: ok');
