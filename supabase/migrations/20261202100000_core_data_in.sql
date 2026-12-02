@@ -40,6 +40,12 @@ create or replace function private.spreadsheet_columns(t text) returns text[] la
   when 'vendor_profiles' then array['legal_name','dba_name','vendor_type','contact_name','contact_email','contact_phone','notes']
  end $$;
 
+-- The saved row's dates, when the import wrote one of them: the file may be fine while the ticked part of it is not.
+create or replace function private.spreadsheet_dates_ok(t text, p_row jsonb, p_cols text[]) returns boolean language sql stable set search_path='' as $$
+ select not exists(select 1 from (values('project_activities','planned_start','planned_finish'),('project_activities','actual_start','actual_finish'),
+  ('project_events','start_at','end_at'),('projects','baseline_start','target_finish')) r(tab,a,b)
+  where r.tab=t and (r.a=any(p_cols) or r.b=any(p_cols)) and (p_row->>r.b)::timestamptz<(p_row->>r.a)::timestamptz) $$;
+
 -- Whether anything points at a record an import added, so Undo never takes someone else's work with it.
 create or replace function private.record_in_use(t text, p_id uuid) returns boolean
 language plpgsql stable security definer set search_path='' as $$
@@ -53,10 +59,11 @@ begin
   if hit then return true; end if;
  end loop;
  return exists(select 1 from public.relationships r where r.from_id=p_id or r.to_id=p_id)
-  or exists(select 1 from public.evidence_links l where l.entity_id=p_id);
+  or exists(select 1 from public.evidence_links l where l.entity_id=p_id)
+  or exists(select 1 from public.locked_fields f where f.source_table=t and f.source_id=p_id);
 end $$;
-revoke all on function private.record_in_use(text,uuid), private.spreadsheet_columns(text) from public, anon;
-grant execute on function private.record_in_use(text,uuid), private.spreadsheet_columns(text) to authenticated;
+revoke all on function private.spreadsheet_dates_ok(text,jsonb,text[]), private.record_in_use(text,uuid), private.spreadsheet_columns(text) from public, anon;
+grant execute on function private.spreadsheet_dates_ok(text,jsonb,text[]), private.record_in_use(text,uuid), private.spreadsheet_columns(text) to authenticated;
 
 -- p_changes: [{table,id|null,set:{col:value},was:{col:value},confirmed:[col]}]. "confirmed" columns are ones a person
 -- ticked over a value that would otherwise be kept, so they are saved as that person's own edit.
@@ -84,6 +91,7 @@ begin
    execute format('insert into public.%I (id,%I,%s) select $1,$2,%s from jsonb_populate_record(null::public.%I,$3)',t,scope_col,
     (select string_agg(format('%I',k),',') from unnest(cols) k),(select string_agg(format('%I',k),',') from unnest(cols) k),t) using rid,scope_id,c->'set';
    execute format('select to_jsonb(x)-array[''updated_at''] from public.%I x where id=$1',t) into aft using rid;
+   if not private.spreadsheet_dates_ok(t,aft,cols) then raise exception 'An end date would be before its start date.'; end if;
    done:=done||jsonb_build_object('table',t,'id',rid,'op','insert','after',aft);
    continue;
   end if;
@@ -102,6 +110,7 @@ begin
    get diagnostics n=row_count; if n=0 then raise exception 'You do not have access to change that.'; end if;
   end loop;
   execute format('select to_jsonb(x) from public.%I x where id=$1',t) into aft using rid;
+  if not private.spreadsheet_dates_ok(t,aft,cols) then raise exception 'An end date would be before its start date.'; end if;
   select jsonb_object_agg(k,cur->k), jsonb_object_agg(k,aft->k) into was, landed from unnest(cols) k where (cur->k) is distinct from (aft->k);
   if was is null then skipped:=skipped+1; else done:=done||jsonb_build_object('table',t,'id',rid,'op','update','before',was,'after',landed); end if;
  end loop;
@@ -123,7 +132,7 @@ begin
  for c in select e from jsonb_array_elements(i.changes) with ordinality x(e,o) order by o desc loop
   t:=c->>'table'; cols:=private.spreadsheet_columns(t);
   if cols is null then kept:=kept+1; continue; end if;
-  execute format('select to_jsonb(x)-array[''updated_at''] from public.%I x where id=$1',t) into cur using (c->>'id')::uuid;
+  execute format('select to_jsonb(x)-array[''updated_at''] from public.%I x where id=$1 for update',t) into cur using (c->>'id')::uuid;
   if cur is null or (t in ('change_orders','daily_logs') and cur->>'status'<>'draft') then kept:=kept+1; continue; end if;
   begin
    if c->>'op'='insert' then
