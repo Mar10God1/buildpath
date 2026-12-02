@@ -25,8 +25,8 @@ export type AutomationEntry={
 export const UNDO_TABLES=new Set([
  'project_events','change_orders','daily_logs','extraction_candidates','people','companies','relationships','evidence_links','field_submissions',
 ]);
-/** Database functions an undo step may call. Each checks access itself. (Unmerge arrives with Phase 5.) */
-export const UNDO_FUNCTIONS=new Set<string>([]);
+/** Database functions an undo step may call. Each checks access itself. */
+export const UNDO_FUNCTIONS=new Set<string>(["undo_record_merge"]);
 /** List columns an array_remove step may edit. */
 export const UNDO_ARRAY_COLUMNS:Record<string,ReadonlySet<string>>={change_orders:new Set(['source_evidence_ids']),daily_logs:new Set(['source_submission_ids'])};
 
@@ -68,6 +68,7 @@ export function feedbackKeyFor(table:string,row:Record<string,unknown>):string|n
 }
 
 const LABELS:Record<string,string>={
+ 'record.merge':'Duplicates merged',
  'extraction_candidates.insert':'Suggested from a document or capture','extraction_candidates.update':'Suggestion updated','extraction_candidates.delete':'Suggestion removed',
  'daily_logs.insert':'Daily log drafted','daily_logs.update':'Daily log draft rewritten','daily_logs.delete':'Daily log removed',
  'change_orders.insert':'Change order drafted','change_orders.update':'Change order updated','change_orders.delete':'Change order removed',
