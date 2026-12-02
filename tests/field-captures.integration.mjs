@@ -10,6 +10,7 @@ await db.exec(`insert into auth.users(id,email) values('${OWNER}','o@example.inv
 insert into public.organizations(id,name,created_by) values('${id('a1')}','One','${OWNER}'),('${id('a2')}','Two','${OTHER}');
 insert into public.organization_members(organization_id,user_id,role) values('${id('a1')}','${OWNER}','owner'),('${id('a1')}','${VIEWER}','viewer'),('${id('a2')}','${OTHER}','owner'),('${id('a2')}','${OWNER}','owner');
 insert into public.projects(id,organization_id,name,created_by) values('${A}','${id('a1')}','A','${OWNER}'),('${B}','${id('a1')}','B','${OWNER}'),('${C}','${id('a2')}','C','${OTHER}');`);
+await db.exec(`insert into storage.objects(bucket_id,name,owner_id) values('field-capture','${A}/x.jpg','${OWNER}')`);
 const as=async(user,writer,fn,rls=true)=>{await new Promise(d=>setTimeout(d,3));await db.exec(`select set_config('request.jwt.claim.sub','${user}',false),set_config('buildpath.writer','${writer}',false);${rls?'set role authenticated':''}`);
  try{return await fn();}finally{await db.exec(`reset role;select set_config('request.jwt.claim.sub','',false),set_config('buildpath.writer','',false)`);}};
 const add=(chosen,type='progress')=>as(OWNER,'',async()=>{
@@ -48,7 +49,8 @@ for(const p of [A,B])await grant(REV,p,'field',{view_field:true,view_documents:t
 await grant(REV2,B,'field',{view_field:true,submit_field:true});
 const doc=await as(OWNER,'',()=>one(`insert into public.evidence(project_id,evidence_type,storage_path,created_by) values($1,'photo','secret',$2) returning id`,[A,OWNER]));
 s=await add(true);
-await as(REV,'',()=>q(`update public.field_submissions set evidence_id=$2,submitted_by=$3,storage_path='secret' where id=$1`,[s.id,doc,OWNER]));
+await assert.rejects(()=>as(REV,'',()=>q(`update public.field_submissions set storage_path='secret' where id=$1`,[s.id])),/cannot be changed/);
+await as(REV,'',()=>q(`update public.field_submissions set evidence_id=$2 where id=$1`,[s.id,doc]));
 await assert.rejects(()=>as(REV,'',()=>q('update public.field_submissions set project_id=$2 where id=$1',[s.id,B])),/upload access/);
 assert.equal(await one('select project_id from public.evidence where id=$1',[doc]),A);
 // Planted locations never steer someone else's photos, and the stamp cannot be forged.
