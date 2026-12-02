@@ -42,7 +42,7 @@ for (const t of ['field_submissions','ingestion_jobs','extraction_candidates','p
 }
 assert.deepEqual((await db.query(`select n.nspname||'.'||c.relname t from pg_class c join pg_namespace n on n.oid=c.relnamespace
  where n.nspname in ('public','private') and c.relkind='r' and not c.relrowsecurity`)).rows, [], 'every table has row level security');
-assert.equal(await one(`select count(*)::int from storage.buckets`), 5, 'storage buckets');
+assert.equal(await one(`select count(*)::int from storage.buckets`), 6, 'storage buckets');
 assert.equal(await one(`select count(*)::int from storage.buckets where public`), 0, 'no public buckets');
 assert.equal(await one(`select count(*)::int from pg_policies where schemaname='storage'`), 16, 'storage policies');
 assert.equal(await one(`select count(*)::int from auth.users`), 0, 'no account data');
