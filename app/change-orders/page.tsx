@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { JobPageShell, callApi, money, useJob } from "@/components/job-page";
+import { FieldLocks } from "@/components/core/field-locks";
+import { lockedColumns } from "@/lib/core/field-locks";
 
 type LineItem = { description: string; quantity: number | null; unit: string | null; unit_price: number | null; amount: number | null };
 type ChangeOrder = {
@@ -32,6 +34,7 @@ export default function ChangeOrdersPage() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const [listening, setListening] = useState(false);
+  const [fieldLocks, setFieldLocks] = useState<string[]>([]);
   const speech = useRef<any>(null);
 
   async function load(selectId?: string) {
@@ -119,6 +122,10 @@ export default function ChangeOrdersPage() {
 
   if (!job) return <main className="setup-shell"><section className="setup-card">Loading…</section></main>;
   const locked = selected ? ["approved", "declined", "void"].includes(selected.status) : false;
+  // Fields a manager locked (lib/core/field-locks.ts): the database refuses changes to them, so their inputs are read-only.
+  const lockedCols = lockedColumns("change_orders", fieldLocks);
+  const scopeLocked = locked || lockedCols.has("title");
+  const linesLocked = locked || lockedCols.has("line_items") || lockedCols.has("amount");
   const totals = selected ? recompute(selected.line_items) : null;
   const approvedTotal = orders.filter((o) => o.status === "approved").reduce((s, o) => s + (o.amount || 0), 0);
   const pendingCount = orders.filter((o) => o.status === "draft" || o.status === "sent").length;
@@ -157,8 +164,8 @@ export default function ChangeOrdersPage() {
                 <div><p className="eyebrow">CHANGE ORDER #{selected.number}</p><h3>{STATUS_LABEL[selected.status]}</h3></div>
                 {selected.ai_generated && <small className="beta-inline">DRAFTED BY BUILDPATH</small>}
               </div>
-              <label className="log-section"><span>Title</span><input value={selected.title} readOnly={locked} onChange={(e) => edit({ title: e.target.value })} /></label>
-              <label className="log-section"><span>Scope of change</span><textarea rows={5} value={selected.description || ""} readOnly={locked} onChange={(e) => edit({ description: e.target.value })} /></label>
+              <label className="log-section"><span>Title</span><input value={selected.title} readOnly={scopeLocked} onChange={(e) => edit({ title: e.target.value })} /></label>
+              <label className="log-section"><span>Scope of change</span><textarea rows={5} value={selected.description || ""} readOnly={scopeLocked} onChange={(e) => edit({ description: e.target.value })} /></label>
               <div className="co-meta">
                 <label className="log-section"><span>Reason</span><input value={selected.reason || ""} readOnly={locked} onChange={(e) => edit({ reason: e.target.value })} /></label>
                 <label className="log-section"><span>Requested by</span><input value={selected.requested_by || ""} readOnly={locked} onChange={(e) => edit({ requested_by: e.target.value })} /></label>
@@ -169,15 +176,15 @@ export default function ChangeOrdersPage() {
                 <div className="line-head"><span>Item</span><span>Qty</span><span>Unit</span><span>Unit price</span><span>Amount</span><span /></div>
                 {selected.line_items.map((li, i) => (
                   <div className="line-row" key={i}>
-                    <input value={li.description} readOnly={locked} onChange={(e) => editLine(i, { description: e.target.value })} />
-                    <input inputMode="decimal" value={li.quantity ?? ""} readOnly={locked} onChange={(e) => editLine(i, { quantity: num(e.target.value) })} />
-                    <input value={li.unit || ""} readOnly={locked} onChange={(e) => editLine(i, { unit: e.target.value || null })} />
-                    <input inputMode="decimal" placeholder="TBD" value={li.unit_price ?? ""} readOnly={locked} onChange={(e) => editLine(i, { unit_price: num(e.target.value) })} />
+                    <input value={li.description} readOnly={linesLocked} onChange={(e) => editLine(i, { description: e.target.value })} />
+                    <input inputMode="decimal" value={li.quantity ?? ""} readOnly={linesLocked} onChange={(e) => editLine(i, { quantity: num(e.target.value) })} />
+                    <input value={li.unit || ""} readOnly={linesLocked} onChange={(e) => editLine(i, { unit: e.target.value || null })} />
+                    <input inputMode="decimal" placeholder="TBD" value={li.unit_price ?? ""} readOnly={linesLocked} onChange={(e) => editLine(i, { unit_price: num(e.target.value) })} />
                     <strong>{money(li.amount)}</strong>
-                    {!locked ? <button className="text-button" aria-label="Remove line" onClick={() => edit({ line_items: selected.line_items.filter((_, j) => j !== i) })}>×</button> : <span />}
+                    {!linesLocked ? <button className="text-button" aria-label="Remove line" onClick={() => edit({ line_items: selected.line_items.filter((_, j) => j !== i) })}>×</button> : <span />}
                   </div>
                 ))}
-                {!locked && <button className="text-button" onClick={() => edit({ line_items: [...selected.line_items, { description: "", quantity: 1, unit: "ea", unit_price: null, amount: null }] })}>＋ Add line</button>}
+                {!linesLocked && <button className="text-button" onClick={() => edit({ line_items: [...selected.line_items, { description: "", quantity: 1, unit: "ea", unit_price: null, amount: null }] })}>＋ Add line</button>}
                 <div className="total-row"><span>Total</span><strong>{totals.total == null ? "Price TBD on one or more lines" : money(totals.total)}</strong></div>
               </div>
 
@@ -191,6 +198,7 @@ export default function ChangeOrdersPage() {
                 {!locked && <button className="text-button" onClick={() => { if (window.confirm(`Void CO #${selected.number}?`)) void setStatus(selected, "void"); }}>Void</button>}
                 <button className="secondary-action" onClick={() => window.print()}>Print / save PDF</button>
               </div>
+              <FieldLocks key={selected.id + selected.status + (selected.decided_at || "")} table="change_orders" id={selected.id} title="Lock this change order" onLocks={setFieldLocks} />
             </div>
           ) : (
             <div className="empty-state"><span>△</span><p>Pick a change order on the left, or draft a new one from a client's request.</p></div>
