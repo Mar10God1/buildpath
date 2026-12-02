@@ -145,6 +145,11 @@ begin
      (select string_agg(format('%I',k),',') from unnest(same) k),(select string_agg(format('v.%I',k),',') from unnest(same) k),t) using (c->>'id')::uuid,c->'before';
    end if;
    get diagnostics n=row_count;
+   -- One of two dates put back beside one a person has edited since: the record stays as it is.
+   if c->>'op'<>'insert' then
+    execute format('select to_jsonb(x) from public.%I x where id=$1',t) into cur using (c->>'id')::uuid;
+    if not private.spreadsheet_dates_ok(t,cur,same) then raise exception 'An end date would be before its start date.'; end if;
+   end if;
    if n=0 then kept:=kept+1; else undone:=undone+1; end if;
   exception when raise_exception or unique_violation or check_violation or not_null_violation or foreign_key_violation or insufficient_privilege then kept:=kept+1;
   end;

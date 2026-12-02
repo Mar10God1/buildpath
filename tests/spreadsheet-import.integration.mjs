@@ -76,6 +76,14 @@ await assert.rejects(()=>run(OWNER,A,null,[{table:'project_events',id:dated,set:
 assert.deepEqual(await val('project_events','start_at',dated),startWas);
 await assert.rejects(()=>run(OWNER,A,null,[{table:'project_events',id:null,set:{title:'R',event_type:'milestone',start_at:'2026-02-03T12:00:00Z',end_at:'2026-02-02T12:00:00Z'}}]),/end date would be before/);
 assert.equal((await run(OWNER,A,null,[{table:'project_events',id:dated,set:{title:'Dated 2'},was:{title:'Dated'},confirmed:['title']}])).changed,1);
+// Undo leaves a record alone when putting one date back would reverse it beside a date edited since.
+const moved=await ins('project_events',{project_id:A,title:'Moved',event_type:'milestone',start_at:'2026-05-10T12:00:00Z',end_at:'2026-05-20T12:00:00Z'});
+r=await run(OWNER,A,null,[{table:'project_events',id:moved,set:{start_at:'2026-05-01T12:00:00Z'},was:{start_at:'2026-05-10T12:00:00Z'},confirmed:['start_at']}]);assert.equal(r.changed,1);
+const imported=await val('project_events','start_at',moved);
+await as(OWNER,()=>q(`update public.project_events set end_at='2026-05-05T12:00:00Z' where id=$1`,[moved]));
+assert.deepEqual(await undo(OWNER,r.import),{undone:0,kept:1});assert.deepEqual(await val('project_events','start_at',moved),imported);
+await as(OWNER,()=>q(`update public.project_events set end_at='2026-05-20T12:00:00Z' where id=$1`,[moved]));
+assert.deepEqual(await undo(OWNER,r.import),{undone:1,kept:0});
 // Locked: the whole import is refused when a ticked value is locked.
 await as(OWNER,()=>q(`insert into public.locked_fields(project_id,source_table,source_id,field,locked_by) values($1,'projects',$1,'contract_value',$2)`,[A,OWNER]));
 await assert.rejects(()=>run(OWNER,A,null,[{table:'projects',id:A,set:{original_budget:9,state:'OK'},was:{original_budget:null,state:null},confirmed:['original_budget','state']}]),/locked/i);
