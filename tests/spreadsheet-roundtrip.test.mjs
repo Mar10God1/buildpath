@@ -5,7 +5,8 @@ import {LOCKABLE,lockPaths} from '../lib/core/field-locks.ts';
 const id='00000000-0000-4000-8000-0000000000a1',sheet=k=>SHEETS.find(s=>s.key===k);
 const row=(s,saved,edits={},o={})=>({rowNumber:2,id,check:rowFingerprint(s,saved.values),values:{...saved.values,...edits},provided:s.fields.map(x=>x.key),...o});
 const plan=(s,saved,edits,o)=>planSheet(s,[row(s,saved,edits,o)],new Map([[id,saved]])).rows[0];
-const co=sheet('companies'),co1=savedRecord(co,{name:'ABC',company_type:null,confidence_scores:{name:{s:6}}});
+const add0=values=>planSheet(sheet('schedule'),[{rowNumber:9,id:'',check:'',values,provided:['name']}],new Map()).rows[0];
+const co=sheet('companies'),co1=savedRecord(co,{name:'ABC',company_type:null,confidence_scores:{name:{s:5}}});
 
 // Nothing changed; a blank filled; a low value replaced; a cleared cell keeps the saved value.
 assert.equal(plan(co,co1).status,'unchanged');
@@ -14,7 +15,7 @@ assert.deepEqual(plan(co,co1,{name:'ABC Inc'}).changes.map(c=>[c.kind,c.confirme
 let r=plan(co,co1,{name:''});assert.equal(r.changes.length,0);assert.match(r.notes[0],/saved value is kept/);
 // 9 or higher starts unticked, through a record default too; so does a table without scores.
 assert.equal(plan(co,savedRecord(co,{name:'ABC',confidence_scores:{name:{s:9}}}),{name:'X'}).changes[0].selected,false);
-assert.equal(plan(co,savedRecord(co,{name:'ABC',confidence_scores:{_default:{s:9}}}),{name:'X'}).changes[0].selected,false);
+assert.equal(plan(co,savedRecord(co,{name:'ABC',confidence_scores:{'*':{s:9}}}),{name:'X'}).changes[0].selected,false);
 const sc=sheet('schedule');assert.equal(plan(sc,savedRecord(sc,{name:'Framing'}),{name:'X'}).changes[0].confirmed,true);
 // Changed since the export, or no row check: unticked.
 for(const check of ['0000000000000000',''])assert.equal(plan(co,co1,{company_type:'sub'},{check}).changes[0].selected,false);
@@ -22,7 +23,7 @@ for(const check of ['0000000000000000',''])assert.equal(plan(co,co1,{company_typ
 for(const [table,fields] of Object.entries(LOCKABLE))for(const field of Object.keys(fields)){
  const s=SHEETS.find(x=>x.table===table);
  for(const col of lockPaths(table,field)){const x=s?.fields.find(y=>y.key===col);if(!x||x.readOnly)continue;
-  const p=plan(s,savedRecord(s,{[col]:null},[field]),{[col]:x.kind==='number'?'5':x.kind==='date'?'2026-01-02':'new'});
+  const p=plan(s,savedRecord(s,{status:'draft',[col]:null},[field]),{[col]:x.kind==='number'?'5':x.kind==='date'?'2026-01-02':'new'});
   assert.equal(p.changes.length,0,table+'.'+col);assert.match(p.notes.join(),/locked/);}
 }
 // Read-only columns, unknown, repeated and foreign IDs change nothing.
@@ -33,6 +34,9 @@ assert.deepEqual(editColumns(t,[{field:'status',to:'done'},{field:'project_id',t
 assert.equal(planSheet(co,[row(co,co1)],new Map()).rows[0].status,'missing');
 assert.equal(plan(co,co1,{},{id:'zzz'}).status,'error');
 assert.deepEqual(planSheet(co,[row(co,co1),row(co,co1,{name:'Z'},{rowNumber:3})],new Map([[id,co1]])).rows.map(x=>x.status),['unchanged','error']);
+// Sent change orders and final logs never change.
+for(const status of ['sent','approved'])assert.equal(plan(sheet('change_orders'),savedRecord(sheet('change_orders'),{title:'A',status,confidence_scores:{}}),{title:'B'}).changes.length,0);
+assert.equal(add0({name:'Roof'}).status,'error');
 // Bad values stop the row.
 assert.equal(plan(t,t1,{start_at:'2026-02-30'}).status,'error');
 r=plan(t,t1,{end_at:'2026-01-01'});assert.equal(r.status,'error');assert.equal(r.changes.some(c=>c.selected),false);

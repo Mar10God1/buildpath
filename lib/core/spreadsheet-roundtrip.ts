@@ -4,7 +4,6 @@
 //  - an import never deletes: a cleared cell keeps the saved value
 //  - a locked field never changes; replacing a value scored 9 or higher, or one changed since the export, starts unticked
 //  - each approval names the value it replaces, so a value that changed after the preview is not overwritten
-import {HUMAN_ONLY} from "./confidence-scale";
 import {lockedColumns} from "./field-locks";
 
 export type FieldKind="text"|"long"|"date"|"number"|"choice";
@@ -21,7 +20,7 @@ const ro=(key:string,label:string,kind:FieldKind="text")=>f(key,label,kind,{read
 export const SHEETS:readonly SheetConfig[]=[
  {key:"job",label:"Job",table:"projects",scope:"self",canAdd:false,required:[],ranges:[["baseline_start","target_finish"]],title:v=>v.name||"Job",
   fields:[f("name","Job name"),f("address","Address"),f("city","City"),f("state","State"),f("project_type","Job type"),f("baseline_start","Start date","date"),f("target_finish","End date","date"),f("original_budget","Contract value","number"),ro("project_stage","Stage"),ro("status","Status")]},
- {key:"schedule",label:"Schedule",table:"project_activities",scope:"project",canAdd:true,required:[["name"]],ranges:[["planned_start","planned_finish"],["actual_start","actual_finish"]],title:v=>v.name||"Schedule item",
+ {key:"schedule",label:"Schedule",table:"project_activities",scope:"project",canAdd:true,required:[["name"],["planned_start"],["planned_finish"]],ranges:[["planned_start","planned_finish"],["actual_start","actual_finish"]],title:v=>v.name||"Schedule item",
   fields:[f("name","Activity"),f("trade","Trade"),f("planned_start","Planned start","date"),f("planned_finish","Planned finish","date"),f("actual_start","Actual start","date"),f("actual_finish","Actual finish","date"),f("percent_complete","Percent complete","number",{whole:true,min:0,max:100}),f("notes","Notes","long")]},
  {key:"timeline",label:"Timeline",table:"project_events",scope:"project",canAdd:true,required:[["title"],["event_type"]],ranges:[["start_at","end_at"]],title:v=>v.title||"Timeline item",
   fields:[f("title","Title"),f("event_type","Type"),f("start_at","Date","date",{score:"start"}),f("end_at","End date","date",{score:"end"}),f("description","Description","long"),f("cost_impact","Cost impact","number"),f("schedule_impact_days","Schedule impact (days)","number",{whole:true}),ro("status","Status")]},
@@ -91,11 +90,16 @@ export type RowPlan={key:string;sheet:SheetKey;rowNumber:number;id:string|null;t
  changes:FieldChange[];values:Record<string,string>|null;selected:boolean;errors:string[];notes:string[];changedSinceExport:boolean};
 export type SheetPlan={key:SheetKey;label:string;rows:RowPlan[]};
 
+/** A spreadsheet scores 6: replacing anything at 6 or higher (so every 9 and 10) waits for a person's tick, and is then saved as theirs. */
+export const ASK_FROM=6;
+const SCORED=new Set(["project_events","change_orders","daily_logs","people","companies"]);
 /** What the plan needs to know about a saved row: its values, which are 9 or higher, and which are locked. */
 export function savedRecord(s:SheetConfig,row:Record<string,unknown>,locks:Iterable<string>=[]):SavedRecord{
  const scores=(row.confidence_scores&&typeof row.confidence_scores==="object"?row.confidence_scores:{}) as Record<string,{s?:number}>;
  const locked=lockedColumns(s.table,locks);
- const confirmed=s.fields.filter(x=>{const own=scores[x.score||x.key]??scores._default;return own?Number(own.s)>=HUMAN_ONLY:!("confidence_scores" in row);});
+ // Sent or approved change orders and finished logs stay as they are.
+ if((s.table==="change_orders"||s.table==="daily_logs")&&row.status!=="draft")for(const x of s.fields)locked.add(x.key);
+ const confirmed=s.fields.filter(x=>{const own=scores[x.score||x.key]??scores["*"];return own?Number(own.s)>=ASK_FROM:!SCORED.has(s.table);});
  // A table with no scores holds what the team typed, so it counts as confirmed.
  return {values:recordValues(s,row),confirmed:new Set(confirmed.map(x=>x.key)),locked:new Set(s.fields.filter(x=>locked.has(x.key)).map(x=>x.key)),raw:row};
 }
@@ -128,7 +132,7 @@ export function planSheet(s:SheetConfig,uploaded:readonly UploadedRow[],saved:Re
    const to=values[x.key],from=cur.values[x.key]||"";
    if(!up.provided.includes(x.key)||to===from)continue;
    if(x.readOnly){notes.push(`${x.label} can't be changed from a spreadsheet.`);continue;}
-   if(cur.locked.has(x.key)){notes.push(`${x.label} is locked, so it stays as it is.`);continue;}
+   if(cur.locked.has(x.key)){notes.push(`${x.label} is locked or final, so it stays as it is.`);continue;}
    if(!to){notes.push(`${x.label} is blank in the sheet; the saved value is kept.`);continue;}
    proposed[x.key]=to;
    const kind=from?"overwrite":"fill",confirmed=kind==="overwrite"&&cur.confirmed.has(x.key);
@@ -141,7 +145,8 @@ export function planSheet(s:SheetConfig,uploaded:readonly UploadedRow[],saved:Re
  return {key:s.key,label:s.label,rows};
 }
 
-const typed=(x:SheetField,v:string):unknown=>x.kind==="number"?Number(v):x.key==="email"||x.key==="contact_email"?v.toLowerCase():v;
+// Timeline dates are timestamps; noon keeps the day the same across US time zones.
+const typed=(x:SheetField,v:string):unknown=>x.score&&x.kind==="date"?v+"T12:00:00Z":x.kind==="number"?Number(v):x.key==="email"||x.key==="contact_email"?v.toLowerCase():v;
 /** Columns for the approved changes only. Anything the sheet may not write is dropped even if asked for. */
 export function editColumns(s:SheetConfig,approved:readonly {field:string;to:string}[]):Record<string,unknown>{
  return Object.fromEntries(approved.flatMap(c=>{const x=editable(s).find(y=>y.key===c.field);return x&&c.to?[[x.key,typed(x,c.to)]]:[];}));
