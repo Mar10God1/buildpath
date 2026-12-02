@@ -95,12 +95,19 @@ end $$;
 
 -- Safety records (marked any of the ways BuildPath marks them), bids, sub pricing, internal notes and conversations are
 -- never shared. Checked when sharing and on every read, so a file re-labelled later stops showing.
+-- People can write any storage_path on their own rows, so a row never proves who owns a file. The file's folder does:
+-- storage only lets a job's own people upload into it. Labels that block a file count only from the same company.
+create or replace function private.guest_path_ok(p_project uuid,p_path text) returns boolean language sql stable security definer set search_path='' as $$
+ select p_path is not null and p_path !~ '(^|/)\.\.?(/|$)' and split_part(p_path,'/',1)=p_project::text
+  and not exists(select 1 from public.evidence e join public.projects p on p.id=e.project_id where e.storage_path=p_path and p.organization_id=(select o.organization_id from public.projects o where o.id=p_project)
+   and (e.evidence_type ~* '(safety|injur|incident|bid|quote|proposal|estimate|invoice|receipt|transcript|call|text_message|email|note|sow|subcontract|margin|cost|budget)'
+    or coalesce(e.metadata->>'capture_type','') ~* '(safety|injur|incident|invoice|receipt|voice_note)'))
+  and not exists(select 1 from public.field_submissions f join public.projects p on p.id=f.project_id where f.storage_path=p_path and p.organization_id=(select o.organization_id from public.projects o where o.id=p_project)
+   and f.submission_type in ('incident','safety','invoice','receipt','voice_note')) $$;
 create or replace function private.guest_shareable(p_evidence uuid) returns boolean language sql stable security definer set search_path='' as $$
- select exists(select 1 from public.evidence e where e.id=p_evidence and e.storage_path is not null
-  and e.evidence_type !~* '(safety|injur|incident|bid|quote|proposal|estimate|invoice|receipt|transcript|call|text_message|email|note|sow|subcontract|margin|cost|budget)'
-  and coalesce(e.metadata->>'capture_type','') !~* '(safety|injur|incident|invoice|receipt|voice_note)'
-  and not exists(select 1 from public.field_submissions f where (f.evidence_id=e.id or (f.project_id=e.project_id and f.storage_path=e.storage_path)) and f.submission_type in ('incident','safety','invoice','receipt','voice_note'))) $$;
-revoke all on function private.guest_shareable(uuid) from public, anon, authenticated;
+ select exists(select 1 from public.evidence e where e.id=p_evidence and private.guest_path_ok(e.project_id,e.storage_path)
+  and not exists(select 1 from public.field_submissions f where f.evidence_id=e.id and f.project_id=e.project_id and f.submission_type in ('incident','safety','invoice','receipt','voice_note'))) $$;
+revoke all on function private.guest_path_ok(uuid,text), private.guest_shareable(uuid) from public, anon, authenticated;
 
 create or replace function public.share_item(p_guest uuid,p_kind text,p_item uuid,p_on boolean) returns void
 language plpgsql security definer set search_path='' as $$
@@ -132,25 +139,28 @@ begin
  if 'schedule'=any(g.sections) then out:=out||jsonb_build_object('schedule',(select coalesce(jsonb_agg(jsonb_build_object('name',a.name,'start',a.planned_start,'finish',a.planned_finish,'percent',a.percent_complete) order by a.planned_start,a.name),'[]')
   from public.project_activities a where a.project_id=g.project_id and (g.kind<>'sub' or lower(btrim(a.trade))=lower(btrim(g.trade))))); end if;
  if 'photos'=any(g.sections) then out:=out||jsonb_build_object('photos',(select coalesce(jsonb_agg(x.j),'[]') from (select jsonb_build_object('path',f.storage_path,'taken',coalesce(f.taken_at,f.occurred_at)) j
-  from public.field_submissions f where f.project_id=g.project_id and f.submission_type='progress' and f.media_type like 'image%' and f.storage_path is not null order by f.created_at desc limit 200) x)); end if;
+  from public.field_submissions f where f.project_id=g.project_id and f.submission_type='progress' and f.media_type like 'image%' and private.guest_path_ok(f.project_id,f.storage_path) order by f.created_at desc limit 200) x)); end if;
  if 'selections'=any(g.sections) then out:=out||jsonb_build_object('selections',(select coalesce(jsonb_agg(jsonb_build_object('title',e.title,'date',e.occurred_at) order by e.occurred_at),'[]') from public.evidence e where e.project_id=g.project_id and e.evidence_type='selection')); end if;
  if 'contract'=any(g.sections) then out:=out||jsonb_build_object('contract',(select p.original_budget from public.projects p where p.id=g.project_id)); end if;
  out:=out||jsonb_build_object('change_orders',(select coalesce(jsonb_agg(jsonb_build_object('id',c.id,'number',c.number,'title',c.title,'description',c.description,'amount',c.amount,'days',c.schedule_impact_days,'status',c.status) order by c.number),'[]')
   from public.change_orders c where c.project_id=g.project_id and c.status in ('sent','approved','declined')
    and ('change_orders'=any(g.sections) or exists(select 1 from public.guest_item_shares s where s.guest_id=g.id and s.kind='change_order' and s.item_id=c.id))));
- out:=out||jsonb_build_object('documents',(select coalesce(jsonb_agg(jsonb_build_object('id',e.id,'title',e.title,'path',e.storage_path) order by e.created_at),'[]')
+ out:=out||jsonb_build_object('documents',(select coalesce(jsonb_agg(jsonb_build_object('id',e.id,'title',e.title,'path',e.storage_path,'bucket',case when e.source_system='field_capture' then 'field-capture' else 'project-evidence' end) order by e.created_at),'[]')
   from public.guest_item_shares s join public.evidence e on e.id=s.item_id and e.project_id=g.project_id where s.guest_id=g.id and s.kind='document' and private.guest_shareable(e.id)));
  return out;
 end $$;
 
 -- The files behind what they can see, and nothing else.
+create or replace function private.guest_document(p_path text,p_field boolean) returns boolean language sql stable security definer set search_path='' as $$
+ select exists(select 1 from public.evidence e join public.guest_item_shares s on s.kind='document' and s.item_id=e.id join public.project_guests g on g.id=s.guest_id and g.project_id=e.project_id
+  where e.storage_path=p_path and (coalesce(e.source_system,'')='field_capture')=p_field and g.user_id=auth.uid() and g.status='active' and private.guest_shareable(e.id)) $$;
+revoke all on function private.guest_document(text,boolean) from public, anon, authenticated;
 create or replace function private.guest_file(p_bucket text,p_path text) returns boolean language sql stable security definer set search_path='' as $$
  select case p_bucket
   when 'field-capture' then exists(select 1 from public.field_submissions f join public.project_guests g on g.project_id=f.project_id
-   where f.storage_path=p_path and g.user_id=auth.uid() and g.status='active' and 'photos'=any(g.sections) and f.submission_type='progress' and f.media_type like 'image%')
-  when 'project-evidence' then exists(select 1 from public.evidence e join public.guest_item_shares s on s.kind='document' and s.item_id=e.id join public.project_guests g on g.id=s.guest_id and g.project_id=e.project_id
-   where e.storage_path=p_path and g.user_id=auth.uid() and g.status='active' and private.guest_shareable(e.id))
-   and not exists(select 1 from public.evidence e where e.storage_path=p_path and not private.guest_shareable(e.id))
+   where f.storage_path=p_path and g.user_id=auth.uid() and g.status='active' and 'photos'=any(g.sections) and f.submission_type='progress' and f.media_type like 'image%' and private.guest_path_ok(f.project_id,p_path))
+   or private.guest_document(p_path,true)
+  when 'project-evidence' then private.guest_document(p_path,false)
   else false end $$;
 revoke all on function private.guest_file(text,text) from public, anon;
 grant execute on function private.guest_file(text,text) to authenticated;

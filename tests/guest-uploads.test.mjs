@@ -19,6 +19,7 @@ const fake=o=>{const calls=[];return {calls,rpc:async(fn)=>{calls.push(fn);if(fn
 let d=fake({});await saveUpload(d,'h',a);assert.deepEqual([...d.calls],['guest_upload_reserve','upload p/l/u/t/0.jpg','guest_upload_publish']);assert.equal((await sharp(d.calls.file).metadata()).exif,undefined);
 d=fake({first:'published'});await saveUpload(d,'h',a);assert.equal(d.calls.length,1);
 d=fake({publish:{message:'x'},second:{data:null,error:{message:'guest_upload_busy'}}});await assert.rejects(()=>saveUpload(d,'h',a));assert.deepEqual(d.calls.slice(-2),['remove p/l/u/t/0.jpg','guest_upload_release']);
+d=fake({publish:{message:'lost'},second:{data:null,error:{message:'guest_upload_closed'}}});await assert.rejects(()=>saveUpload(d,'h',a));assert.ok(!d.calls.some(c=>c.startsWith('remove')));
 d=fake({publish:{message:'lost'},second:{data:{status:'published'},error:null}});await saveUpload(d,'h',a);assert.ok(!d.calls.some(c=>c.startsWith('remove')));
 d=fake({second:{data:null,error:{message:'guest_upload_busy'}}});await assert.rejects(()=>saveUpload(d,'h',{...a,photos:[Buffer.from([255,216,255,0])]}),/could not be opened/);
 assert.equal(uploadFailure({message:'guest_upload_closed'}).status,410);assert.doesNotMatch(uploadFailure({message:'relation secret'}).message,/relation/);

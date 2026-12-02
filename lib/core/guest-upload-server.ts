@@ -84,10 +84,10 @@ export async function saveUpload(db: SupabaseClient, hash: string, p: Awaited<Re
     const pub = await db.rpc("guest_upload_publish", { p_upload: data.id, p_attempt: data.attempt, p_photos: paths });
     if (pub.error) throw pub.error;
   } catch (e) {
-    // A lost reply can follow a publish that worked: only clean up when the database says it did not.
+    // A lost reply can follow a publish that worked: only clean up when the database says it is still unsaved (busy). A closed link says nothing either way.
     const again = await db.rpc("guest_upload_reserve", { p_token_hash: hash, p_submission: p.submission, p_payload_hash: p.hash, p_name: p.name, p_note: p.note, p_bytes: 0 });
     if (again.data?.status === "published") return;
-    if (again.error && /busy|closed/.test(again.error.message)) {
+    if (again.error && again.error.message.includes("guest_upload_busy")) {
       if (done.length) await db.storage.from("guest-uploads").remove(done).catch(() => undefined);
       await db.rpc("guest_upload_release", { p_upload: data.id, p_attempt: data.attempt });
     }

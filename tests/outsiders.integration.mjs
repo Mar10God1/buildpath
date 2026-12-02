@@ -48,6 +48,28 @@ await db.exec(`update public.evidence set evidence_type='inspection',metadata='{
 await as(OWNER,()=>q('select public.set_guest_access($1,$2)',[c.id,'basics']));
 assert.deepEqual([await file(CLIENT,'field-capture',A+'/p.jpg'),await file(CLIENT,'field-capture',A+'/i.jpg')],[true,false]);
 await share(c.id,'document',id('e1'),false);assert.equal(await file(CLIENT,'project-evidence',A+'/r.pdf'),false);
+// A forged row pointing at another company's file opens nothing, as a document or a photo, in either bucket.
+const [EVIL,G2]=['c5','c6'].map(id),ORG2=id('a2'),X=id('b9');
+await db.exec(`insert into auth.users(id,email,email_confirmed_at) values('${EVIL}','e@example.invalid',now()),('${G2}','g@example.invalid',now());
+insert into public.organizations(id,name,created_by) values('${ORG2}','Two','${EVIL}');insert into public.organization_members(organization_id,user_id,role) values('${ORG2}','${EVIL}','owner');
+insert into public.projects(id,organization_id,name,created_by) values('${X}','${ORG2}','X','${EVIL}');
+insert into public.evidence(id,project_id,evidence_type,title,storage_path,source_system,created_by) values('${id('f1')}','${X}','document','Forged','${A}/r.pdf',null,'${EVIL}'),('${id('f2')}','${X}','document','Forged','${A}/p.jpg','field_capture','${EVIL}'),('${id('f3')}','${X}','document','Dots','${X}/../${A}/r.pdf',null,'${EVIL}');
+insert into public.field_submissions(project_id,submitted_by,submission_type,media_type,storage_path) values('${X}','${EVIL}','progress','image/jpeg','${A}/p.jpg');`);
+const g2=await invite(EVIL,'g@example.invalid','client','basics',null,null,X);await accept(G2,g2.token);
+for(const f of ['f1','f2','f3']){await assert.rejects(()=>as(EVIL,()=>q('select public.share_item($1,$2,$3,true)',[g2.id,'document',id(f)])),/cannot be shared/);
+ await db.query('insert into public.guest_item_shares(guest_id,kind,item_id) values($1,$2,$3)',[g2.id,'document',id(f)]);}
+assert.deepEqual([await file(G2,'project-evidence',A+'/r.pdf'),await file(G2,'field-capture',A+'/p.jpg'),await file(G2,'project-evidence',`${X}/../${A}/r.pdf`)],[false,false,false]);
+v=await view(G2,g2.id);assert.deepEqual(v.documents,[]);assert.deepEqual(v.photos,[]);
+// Another company's safety label cannot block this job's file; the same company's can.
+await share(c.id,'document',id('e1'));
+await db.exec(`insert into public.evidence(project_id,evidence_type,title,storage_path,created_by) values('${X}','safety_report','Plant','${A}/r.pdf','${EVIL}');insert into public.field_submissions(project_id,submitted_by,submission_type,storage_path) values('${X}','${EVIL}','incident','${A}/r.pdf')`);
+assert.equal(await file(CLIENT,'project-evidence',A+'/r.pdf'),true);
+await db.exec(`insert into public.evidence(id,project_id,evidence_type,title,storage_path,created_by) values('${id('f4')}','${B}','safety_report','Real','${A}/r.pdf','${OWNER}')`);
+assert.equal(await file(CLIENT,'project-evidence',A+'/r.pdf'),false);await db.exec(`delete from public.evidence where id='${id('f4')}'`);
+// A shared Field Capture file opens from its own bucket only.
+await db.exec(`insert into public.evidence(id,project_id,evidence_type,title,storage_path,source_system,created_by) values('${id('f5')}','${A}','photo','Cap','${A}/cap.jpg','field_capture','${OWNER}')`);
+await share(c.id,'document',id('f5'));assert.deepEqual([await file(CLIENT,'field-capture',A+'/cap.jpg'),await file(CLIENT,'project-evidence',A+'/cap.jpg')],[true,false]);
+assert.equal((await view(CLIENT,c.id)).documents.find(d=>d.id===id('f5')).bucket,'field-capture');
 // A sub sees only their trade, never money.
 await assert.rejects(()=>invite(OWNER,'s@example.invalid','sub','basics'),/project_guests_sub/);
 await assert.rejects(()=>invite(OWNER,'s@example.invalid','sub','custom',['contract'],'Electrical'),/project_guests_sub/);
