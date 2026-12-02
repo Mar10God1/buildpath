@@ -66,7 +66,7 @@ export function AiHelp() {
   </section>;
 }
 
-/** Twice a day at most, after the page has loaded: merges sure duplicates and finishes documents whose reading was cut off. */
+/** Twice a day at most, after the page has loaded: merges sure duplicates. It never uses AI. */
 export function useJobUpkeep(projectId: string | undefined, organizationId: string | null | undefined, refresh: () => void) {
   useEffect(() => {
     if (!projectId) return;
@@ -74,19 +74,50 @@ export function useJobUpkeep(projectId: string | undefined, organizationId: stri
     void afterPageSettles().then(() => inOneTab("upkeep", async () => {
       if (gone || ranRecently("upkeep:" + projectId, 12)) return;
       const s = createClient();
-      let changed = await autoMerge(s, { organizationId, projectId });
-      // Only documents this person uploaded.
-      const session = (await s.auth.getSession()).data.session, token = session?.access_token;
-      if (token) {
-        const { data } = await s.from("ingestion_jobs").select("id").eq("project_id", projectId).eq("status", "queued").eq("created_by", session.user.id).like("storage_path", projectId + "/%").order("created_at").limit(3);
-        for (const job of data || []) {
-          const r = await fetch("/api/extract", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify({ jobId: job.id }) });
-          if (r.ok) changed++;
-        }
-      }
+      const changed = await autoMerge(s, { organizationId, projectId });
       if (changed && !gone) refresh();
     })).catch(() => undefined);
     return () => { gone = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId, organizationId]);
+}
+
+/** Documents whose reading was cut off. Reading them uses this person's AI allowance, so they are named and nothing runs
+ *  until the person presses the button: the uploader saved on a document can be changed by others on the job. */
+export function UnfinishedDocuments({ projectId, refresh }: { projectId: string; refresh: () => void }) {
+  const [jobs, setJobs] = useState<{ id: string; file_name: string }[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  useEffect(() => {
+    let gone = false;
+    void (async () => {
+      const s = createClient();
+      const { data: { user } } = await s.auth.getUser();
+      if (!user) return;
+      const { data } = await s.from("ingestion_jobs").select("id,file_name").eq("project_id", projectId).eq("status", "queued").eq("created_by", user.id).like("storage_path", projectId + "/%").order("created_at").limit(3);
+      if (!gone) setJobs(data || []);
+    })();
+    return () => { gone = true; };
+  }, [projectId]);
+  async function finish() {
+    setBusy(true); setMsg("");
+    const token = (await createClient().auth.getSession()).data.session?.access_token;
+    const left: typeof jobs = [];
+    let done = 0;
+    for (const job of jobs) {
+      const r = token ? await fetch("/api/extract", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + token }, body: JSON.stringify({ jobId: job.id }) }).catch(() => null) : null;
+      if (r?.ok) done++; else left.push(job);
+    }
+    setJobs(left); setBusy(false);
+    if (left.length) setMsg("Could not finish " + left.map((j) => j.file_name).join(", ") + ".");
+    if (done) refresh();
+  }
+  if (!jobs.length && !msg) return null;
+  return <section className="panel page-panel">
+    <div className="panel-title"><div><p className="eyebrow">NOT FINISHED</p><h3>Documents still to be read</h3></div></div>
+    <p className="panel-copy">Reading these counts toward your AI use. Only finish files you recognize.</p>
+    <ul>{jobs.map((j) => <li key={j.id}>{j.file_name}</li>)}</ul>
+    {jobs.length > 0 && <button disabled={busy} onClick={finish}>{busy ? "Reading…" : "Finish reading"}</button>}
+    {msg && <div className="form-message">{msg}</div>}
+  </section>;
 }
