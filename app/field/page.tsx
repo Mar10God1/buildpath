@@ -126,12 +126,15 @@ export default function FieldCapturePage(){
    metadata:{file_name:file?.name||null,location:place}
   }).select("id").single();
   if(r.error)throw Error(r.error.message);
-  const job=details?await fileCapture(s,{id:r.data.id,project_id:target.id},details,sites):target.id;
-  let found=-1;
-  if(token){
-   const processed=await fetch("/api/field-process",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({submissionId:r.data.id})});
-   if(processed.ok)found=((await processed.json()) as {candidateCount?:number}).candidateCount||0;
-  }
+  // The capture is saved from here on: a problem below leaves it waiting, never "not saved".
+  let job=target.id,found=-1;
+  try{
+   if(details)job=await fileCapture(s,{id:r.data.id,project_id:target.id},details,sites);
+   if(token){
+    const processed=await fetch("/api/field-process",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({submissionId:r.data.id})});
+    if(processed.ok)found=((await processed.json()) as {candidateCount?:number}).candidateCount||0;
+   }
+  }catch{/* counted as waiting */}
   return {copy:false,moved:job!==target.id,found};
  }
 
