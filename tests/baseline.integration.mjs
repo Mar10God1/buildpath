@@ -32,7 +32,7 @@ await db.exec('reset check_function_bodies;');
 
 const one = async (sql, params) => Object.values((await db.query(sql, params)).rows[0])[0];
 // Raise these counts in the same change as the migration that adds the table, function, bucket or policy.
-assert.equal(await one(`select count(*)::int from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','private') and c.relkind='r'`), 45, 'all tables');
+assert.equal(await one(`select count(*)::int from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname in ('public','private') and c.relkind='r'`), 46, 'all tables');
 assert.ok(await one(`select count(*)::int from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname in ('public','private')`) >= 16, 'all functions');
 // The 14 tables the code read before any file in the repo created them (Phase 0 of docs/LIFEPATH_CORE_PORT.md).
 for (const t of ['field_submissions','ingestion_jobs','extraction_candidates','project_requirements','project_field_invites',
