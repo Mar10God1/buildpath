@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { asAutomaticWriter } from "@/lib/core/automatic-writer";
 
 export const runtime="nodejs";
 export const maxDuration=30;
@@ -156,7 +157,7 @@ export async function POST(req:NextRequest){
     });
 
     if(found.length){
-      const ins=await supabase.from("extraction_candidates").insert(found.map(c=>({...c,job_id:job.data.id,project_id:s.project_id})));
+      const ins=await asAutomaticWriter(supabase,"ai_draft").from("extraction_candidates").insert(found.map(c=>({...c,job_id:job.data.id,project_id:s.project_id})));
       if(ins.error)throw ins.error;
     }
 

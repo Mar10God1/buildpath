@@ -1,23 +1,23 @@
+import { HUMAN_ONLY, SOURCE_SCORES, UNSCORED, WORTH_CHECKING, worthChecking, type ConfidenceScore, type ScoreSource } from "../../core/confidence-scale";
 import type { DateKind, Evidence, EvidenceSource } from "./types";
 
 /**
- * Trust weights are decision heuristics, not calibrated probabilities (LifePath evidence-policy).
- * An instrument reading or signed document outranks a remembered phone call; a person's own
- * correction outranks everything.
+ * The demo verticals' sources on the shared 10-point confidence scale (lib/core/confidence-scale.ts). A signed
+ * document outranks a remembered phone call; a person's own entry or correction outranks everything automatic.
  */
-export const EVIDENCE_WEIGHTS: Record<EvidenceSource, number> = {
-  user_correction: 100,
-  instrument: 98,
-  signed_document: 99,
-  carrier_record: 96,
-  document: 94,
-  photo_metadata: 90,
-  email: 85,
-  text_message: 82,
-  call_note: 70,
-  voice_note: 70,
-  user: 70,
-  inferred: 35,
+const SCALE_SOURCE: Record<EvidenceSource, ScoreSource> = {
+  user_correction: "team_confirm",
+  user: "team",
+  signed_document: "signed_document",
+  carrier_record: "carrier_record",
+  document: "document",
+  instrument: "instrument",
+  photo_metadata: "photo_metadata",
+  email: "email",
+  text_message: "text_message",
+  call_note: "call_note",
+  voice_note: "voice_note",
+  inferred: "inferred",
 };
 
 export const SOURCE_LABELS: Record<EvidenceSource, string> = {
@@ -42,30 +42,36 @@ export const DATE_KIND_LABELS: Record<DateKind, string> = {
   unknown: "Date unknown",
 };
 
-export function evidenceScore(source: EvidenceSource) {
-  return EVIDENCE_WEIGHTS[source] ?? 55;
+/** A source's score on the 1–10 scale. */
+export function evidenceScore(source: EvidenceSource): ConfidenceScore {
+  return SOURCE_SCORES[SCALE_SOURCE[source]] ?? UNSCORED;
 }
 
-/** Strength of a record for a dispute: source weight, discounted for soft dates and unconfirmed status. */
-export function strength(e: Pick<Evidence, "source" | "dateKind" | "status">) {
-  const dateFactor = { exact: 1, approximate: 0.85, inferred: 0.6, unknown: 0.5 }[e.dateKind];
-  const statusFactor = e.status === "confirmed" ? 1 : 0.5;
-  return Math.round(evidenceScore(e.source) * dateFactor * statusFactor);
+/**
+ * Strength of a record for a dispute, 1–10: the source's score, held down by a soft date, and never above
+ * "worth checking" (3) until a person has confirmed it.
+ */
+export function strength(e: Pick<Evidence, "source" | "dateKind" | "status">): ConfidenceScore {
+  const dateCap = { exact: 10, approximate: 6, inferred: 4, unknown: 4 }[e.dateKind];
+  const statusCap = e.status === "confirmed" ? 10 : WORTH_CHECKING;
+  return Math.min(evidenceScore(e.source), dateCap, statusCap) as ConfidenceScore;
 }
 
 export function strengthLabel(score: number) {
-  if (score >= 85) return { label: "Strong", tone: "good" as const };
-  if (score >= 60) return { label: "Supporting", tone: "ok" as const };
+  if (score >= 7) return { label: "Strong", tone: "good" as const };
+  if (!worthChecking(score as ConfidenceScore)) return { label: "Supporting", tone: "ok" as const };
   return { label: "Weak", tone: "weak" as const };
 }
 
 /**
- * The LifePath rule: higher-supported evidence may replace a value, ties keep the existing one,
- * and a person's correction is never overwritten by anything automatic.
+ * The scale's gate (rules 1 and 2): a higher score may replace a value, ties keep the existing one, and a
+ * person's entry (9 or 10) is never overwritten by anything automatic.
  */
 export function evidenceWinner(current: { source: EvidenceSource } | null, incoming: { source: EvidenceSource }) {
-  if (current?.source === "user_correction") return "keep" as const;
-  return evidenceScore(incoming.source) > (current ? evidenceScore(current.source) : 0) ? ("replace" as const) : ("keep" as const);
+  if (!current) return "replace" as const;
+  const stored = evidenceScore(current.source);
+  if (stored >= HUMAN_ONLY) return "keep" as const;
+  return evidenceScore(incoming.source) > stored ? ("replace" as const) : ("keep" as const);
 }
 
 /** Evidence that should never appear as fact until reviewed. */

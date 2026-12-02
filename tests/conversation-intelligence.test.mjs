@@ -64,12 +64,17 @@ function fixture() {
       return q;
     },
   };
+  // The real wrapper that names the route's writes to the confidence gate (it has no imports of its own).
+  const automaticWriter = {};
+  runInNewContext(ts.transpileModule(readFileSync(new URL("../lib/core/automatic-writer.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,
+    { exports: automaticWriter, globalThis: {}, Symbol, Error, Proxy, Reflect, Set, Math, Number });
   const exports = {};
   const code = ts.transpileModule(readFileSync(new URL("../app/api/conversations/extract/route.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   runInNewContext(code, { exports, Date, Error,
     require: name => name === "next/server" ? { NextResponse: { json: (data, opts) => new Response(JSON.stringify(data), opts) } }
       : name.endsWith("supabase/server") ? { supabaseForRequest: async () => state.authorized ? { supabase: db, user: { id: "user" } } : null }
       : name.endsWith("ai/claude") ? { aiConfigured: () => true, claudeStructured: async () => { state.calls++; if (state.fail) throw new Error("Temporary model failure"); return { actions: [action] }; } }
+      : name.endsWith("core/automatic-writer") ? automaticWriter
       : name.endsWith("conversation-intelligence") ? { validateConversationActions, CONVERSATION_SYSTEM: "test", MAX_TRANSCRIPT_LENGTH: 24000, conversationSchema: {} }
       : require(name),
   });

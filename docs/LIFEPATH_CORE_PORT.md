@@ -341,7 +341,7 @@ changes), each judgment call you made and why, and which paid services are waiti
 Update the checklist below in this file as phases finish.
 
 - [x] Phase 0. Database in the repo (Dec 2 2026; staging project waiting on Martin)
-- [ ] Phase 1. `lib/core/` and the confidence scale
+- [x] Phase 1. `lib/core/` and the confidence scale (Dec 2 2026; `fact_disagreements` and locked fields plug into the gate in Phases 2 and 3)
 - [ ] Phase 2. Records index and locked fields
 - [ ] Phase 3. Automatic changes made safe
 - [ ] Phase 4. Field captures filed automatically

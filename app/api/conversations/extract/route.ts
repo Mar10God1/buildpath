@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseForRequest } from "@/lib/supabase/server";
 import { aiConfigured, claudeStructured } from "@/lib/ai/claude";
 import { CONVERSATION_SYSTEM, MAX_TRANSCRIPT_LENGTH, conversationSchema, validateConversationActions } from "@/lib/conversation-intelligence";
+import { asAutomaticWriter } from "@/lib/core/automatic-writer";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -49,7 +50,7 @@ export async function POST(req: NextRequest) {
       toolName: "extract_conversation_drafts", toolDescription: "Propose evidence-backed information for automation review.", schema: conversationSchema, maxTokens: 5000 });
     const actions = validateConversationActions(output, text);
     if (actions.length) {
-      const candidates = await supabase.from("extraction_candidates").upsert(actions.map((action, i) => ({
+      const candidates = await asAutomaticWriter(supabase, "ai_draft").from("extraction_candidates").upsert(actions.map((action, i) => ({
         id: stableId(`${id}:action:${i}`), job_id: id, project_id: e.project_id, candidate_type: "document_fact",
         candidate_key: `conversation:${action.kind}`, confidence: null, status: "pending",
         proposed_value: { ...action, evidence_id: e.id, source: "conversation_intelligence", description: action.source_quote,
