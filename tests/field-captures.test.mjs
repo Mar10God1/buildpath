@@ -46,4 +46,12 @@ assert.equal(jobForPhoto(near(40),close,'c'),'c','the person\'s pick wins a tie'
 // Exact copies.
 assert.equal(await photoFingerprint(new Blob([jpg])),await photoFingerprint(new Blob([jpg])));
 assert.notEqual(await photoFingerprint(new Blob([jpg])),await photoFingerprint(new Blob([Buffer.concat([jpg,Buffer.from([0])])])));
+// Small copies: smaller, upright, no details, photos only.
+const {renderDisplayCopy,Unsupported,isCopySize}=await import('../lib/core/photo-display-copies-server.ts');
+const tall=await sharp({create:{width:800,height:400,channels:3,background:'#888'}}).withMetadata({orientation:6}).jpeg().toBuffer();
+const m=await sharp(await renderDisplayCopy(new Uint8Array(tall),'thumb')).metadata();
+assert.deepEqual([m.format,m.width,m.height],['webp',120,240]);
+const c=await readPhotoFacts(new Uint8Array(await renderDisplayCopy(new Uint8Array(jpg),'thumb')));assert.equal(c.location,null);
+for(const bad of [Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="9" height="9"/>'),Buffer.from('nope')])await assert.rejects(()=>renderDisplayCopy(new Uint8Array(bad),'thumb'),Unsupported);
+assert.equal(isCopySize('constructor'),false);
 console.log('field captures: ok');

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { VisitPhotos } from "@/components/core/visit-photos";
 import { JobPageShell, callApi, useJob } from "@/components/job-page";
 
 type DailyLog = {
@@ -90,6 +91,7 @@ export default function DailyLogsPage() {
               ? <>No field captures for this day yet. <a href={"/field?project=" + job.id}>Open Field Capture →</a></>
               : `${captureCount} field capture${captureCount === 1 ? "" : "s"} recorded for this day.`}
           </p>
+          <VisitPhotos projectId={job.id} {...dayBounds(date)} />
           {!final && (
             <button className="primary-action" disabled={busy || !captureCount} onClick={generate}>
               {busy ? "Writing the log…" : open ? "✦ Rewrite from captures" : "✦ Write this day's log"}
