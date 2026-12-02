@@ -16,6 +16,8 @@ import { ProjectScheduleTimeline, categoryForEvent, type EventCategory } from "@
 import { TimelineFilter } from "@/components/timeline-filter";
 import { PhaseSchedule } from "@/components/phase-schedule";
 import { ProjectAccessAdmin } from "@/components/project-access-admin";
+import { GuestAccess } from "@/components/core/guest-access";
+import { GuestUploads } from "@/components/core/guest-uploads";
 import { EMPTY_PERMISSIONS, type PermissionSet } from "@/lib/buildpath-permissions";
 import { buildWorkspace, type ProjectRequirement, type ModulePreference, type ModuleKey } from "@/lib/adaptive-workspace";
 
@@ -144,12 +146,13 @@ export function Workspace(){
    {section==="People & Companies"&&access.manage_people&&<DataIn key={project.organization_id} organizationId={project.organization_id} refresh={refreshRecords}/>}
    {section==="Documents"&&access.view_documents&&<Documents project={project} evidence={evidence} canUpload={access.upload_documents} refresh={()=>load(project)}/>}
    {section==="Conversations"&&access.view_documents&&<ConversationIntelligence key={project.id} projectId={project.id}/>}
+   {section==="Changes"&&access.view_timeline&&access.view_field&&<GuestUploads key={project.id+"guests"} projectId={project.id} canRemove={access.manage_project}/>}
    {section==="Changes"&&access.view_timeline&&<Changes key={project.id} projectId={project.id} refresh={refreshEvents}/>}
    {section==="Costs"&&access.view_costs&&<Costs project={project} events={events}/>}
    {section==="Schedule"&&access.view_timeline&&<Schedule project={project} events={events}/>}
    {section.startsWith("Adaptive:")&&moduleAllowed(section.slice(9) as ModuleKey,access)&&<AdaptivePlaceholder moduleKey={section.slice(9) as ModuleKey} project={adaptiveProject} events={events} evidence={evidence}/>}
    {section==="Project Data"&&access.manage_project&&<><AdaptiveSettings project={adaptiveProject} requirements={requirements} modules={adaptiveModules} companyCount={companies.length} documentCount={evidence.length} refresh={()=>load(project)}/><DataIn key={project.id} projectId={project.id} refresh={refreshRecords}/><ProjectData project={project} companies={companies} refresh={()=>load(project)}/></>}
-  {section==="Access & Roles"&&access.manage_access&&<ProjectAccessAdmin projectId={project.id}/>}
+  {section==="Access & Roles"&&access.manage_access&&<><ProjectAccessAdmin projectId={project.id}/><GuestAccess key={project.id} projectId={project.id}/></>}
   </main>
  </div>
 }
