@@ -93,6 +93,15 @@ begin
  return g.id;
 end $$;
 
+-- Safety records (marked any of the ways BuildPath marks them), bids, sub pricing, internal notes and conversations are
+-- never shared. Checked when sharing and on every read, so a file re-labelled later stops showing.
+create or replace function private.guest_shareable(p_evidence uuid) returns boolean language sql stable security definer set search_path='' as $$
+ select exists(select 1 from public.evidence e where e.id=p_evidence and e.storage_path is not null
+  and e.evidence_type !~* '(safety|injur|incident|bid|quote|proposal|estimate|invoice|receipt|transcript|call|text_message|email|note|sow|subcontract|margin|cost|budget)'
+  and coalesce(e.metadata->>'capture_type','') !~* '(safety|injur|incident|invoice|receipt|voice_note)'
+  and not exists(select 1 from public.field_submissions f where (f.evidence_id=e.id or (f.project_id=e.project_id and f.storage_path=e.storage_path)) and f.submission_type in ('incident','safety','invoice','receipt','voice_note'))) $$;
+revoke all on function private.guest_shareable(uuid) from public, anon, authenticated;
+
 create or replace function public.share_item(p_guest uuid,p_kind text,p_item uuid,p_on boolean) returns void
 language plpgsql security definer set search_path='' as $$
 declare g public.project_guests; ok boolean;
@@ -101,8 +110,7 @@ begin
  if g.id is null or not private.can_project(g.project_id,'manage_access') then raise exception 'That person could not be found.' using errcode='42501'; end if;
  if not p_on then delete from public.guest_item_shares where guest_id=g.id and kind=p_kind and item_id=p_item; return; end if;
  ok:=case p_kind when 'change_order' then exists(select 1 from public.change_orders c where c.id=p_item and c.project_id=g.project_id and c.status in ('sent','approved','declined'))
-  when 'document' then exists(select 1 from public.evidence e where e.id=p_item and e.project_id=g.project_id)
-   and not exists(select 1 from public.field_submissions f where f.evidence_id=p_item and f.submission_type in ('incident','safety','work_injury')) else false end;
+  when 'document' then exists(select 1 from public.evidence e where e.id=p_item and e.project_id=g.project_id) and private.guest_shareable(p_item) else false end;
  if not ok then raise exception 'That item cannot be shared.'; end if;
  insert into public.guest_item_shares(guest_id,kind,item_id,created_by) values(g.id,p_kind,p_item,auth.uid()) on conflict do nothing;
 end $$;
@@ -131,7 +139,7 @@ begin
   from public.change_orders c where c.project_id=g.project_id and c.status in ('sent','approved','declined')
    and ('change_orders'=any(g.sections) or exists(select 1 from public.guest_item_shares s where s.guest_id=g.id and s.kind='change_order' and s.item_id=c.id))));
  out:=out||jsonb_build_object('documents',(select coalesce(jsonb_agg(jsonb_build_object('id',e.id,'title',e.title,'path',e.storage_path) order by e.created_at),'[]')
-  from public.guest_item_shares s join public.evidence e on e.id=s.item_id and e.project_id=g.project_id where s.guest_id=g.id and s.kind='document'));
+  from public.guest_item_shares s join public.evidence e on e.id=s.item_id and e.project_id=g.project_id where s.guest_id=g.id and s.kind='document' and private.guest_shareable(e.id)));
  return out;
 end $$;
 
@@ -141,8 +149,8 @@ create or replace function private.guest_file(p_bucket text,p_path text) returns
   when 'field-capture' then exists(select 1 from public.field_submissions f join public.project_guests g on g.project_id=f.project_id
    where f.storage_path=p_path and g.user_id=auth.uid() and g.status='active' and 'photos'=any(g.sections) and f.submission_type='progress' and f.media_type like 'image%')
   when 'project-evidence' then exists(select 1 from public.evidence e join public.guest_item_shares s on s.kind='document' and s.item_id=e.id join public.project_guests g on g.id=s.guest_id and g.project_id=e.project_id
-   where e.storage_path=p_path and g.user_id=auth.uid() and g.status='active')
-   and not exists(select 1 from public.field_submissions f join public.evidence e on e.id=f.evidence_id where e.storage_path=p_path and f.submission_type in ('incident','safety','work_injury'))
+   where e.storage_path=p_path and g.user_id=auth.uid() and g.status='active' and private.guest_shareable(e.id))
+   and not exists(select 1 from public.evidence e where e.storage_path=p_path and not private.guest_shareable(e.id))
   else false end $$;
 revoke all on function private.guest_file(text,text) from public, anon;
 grant execute on function private.guest_file(text,text) to authenticated;

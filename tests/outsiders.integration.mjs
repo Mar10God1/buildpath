@@ -39,6 +39,12 @@ await share(c.id,'change_order',id('d1'));await share(c.id,'document',id('e1'));
 for(const [k,i] of [['change_order',id('d2')],['change_order',id('d3')],['document',id('e3')],['document',id('d1')],['x',id('e1')]])await assert.rejects(()=>share(c.id,k,i),/cannot be shared/);
 v=await view(CLIENT,c.id);assert.deepEqual(Object.keys(v).sort(),['change_orders','documents','kind','name','sections']);assert.deepEqual(v.documents.map(d=>d.title),['Report']);
 assert.deepEqual([await file(CLIENT,'project-evidence',A+'/r.pdf'),await file(CLIENT,'project-evidence',A+'/bid.pdf'),await file(CLIENT,'project-evidence',A+'/inj.pdf'),await file(CLIENT,'field-capture',A+'/p.jpg'),await file(SUB,'project-evidence',A+'/r.pdf')],[true,false,false,false,false]);
+// Private kinds are refused, and one re-labelled after sharing stops showing.
+for(const [t,meta] of [['safety_report','{}'],['work_injury','{}'],['sub_bid','{}'],['invoice','{}'],['meeting_transcript','{}'],['document','{"capture_type":"incident"}']]){
+ await db.query(`update public.evidence set evidence_type=$1,metadata=$2 where id=$3`,[t,meta,id('e1')]);
+ assert.equal(await file(CLIENT,'project-evidence',A+'/r.pdf'),false,t);assert.deepEqual((await view(CLIENT,c.id)).documents,[],t);await assert.rejects(()=>share(c.id,'document',id('e1')),/cannot be shared/);
+}
+await db.exec(`update public.evidence set evidence_type='inspection',metadata='{}' where id='${id('e1')}'`);assert.equal(await file(CLIENT,'project-evidence',A+'/r.pdf'),true);
 await as(OWNER,()=>q('select public.set_guest_access($1,$2)',[c.id,'basics']));
 assert.deepEqual([await file(CLIENT,'field-capture',A+'/p.jpg'),await file(CLIENT,'field-capture',A+'/i.jpg')],[true,false]);
 await share(c.id,'document',id('e1'),false);assert.equal(await file(CLIENT,'project-evidence',A+'/r.pdf'),false);
