@@ -103,11 +103,17 @@ create or replace function private.guest_path_ok(p_project uuid,p_path text) ret
    and (e.evidence_type ~* '(safety|injur|incident|bid|quote|proposal|estimate|invoice|receipt|transcript|call|text_message|email|note|sow|subcontract|margin|cost|budget)'
     or coalesce(e.metadata->>'capture_type','') ~* '(safety|injur|incident|invoice|receipt|voice_note)'))
   and not exists(select 1 from public.field_submissions f join public.projects p on p.id=f.project_id where f.storage_path=p_path and p.organization_id=(select o.organization_id from public.projects o where o.id=p_project)
-   and f.submission_type in ('incident','safety','invoice','receipt','voice_note')) $$;
+   and f.submission_type in ('incident','safety','work_injury','invoice','receipt','voice_note')) $$;
 create or replace function private.guest_shareable(p_evidence uuid) returns boolean language sql stable security definer set search_path='' as $$
  select exists(select 1 from public.evidence e where e.id=p_evidence and private.guest_path_ok(e.project_id,e.storage_path)
-  and not exists(select 1 from public.field_submissions f where f.evidence_id=e.id and f.project_id=e.project_id and f.submission_type in ('incident','safety','invoice','receipt','voice_note'))) $$;
-revoke all on function private.guest_path_ok(uuid,text), private.guest_shareable(uuid) from public, anon, authenticated;
+  and not exists(select 1 from public.field_submissions f where f.evidence_id=e.id and f.project_id=e.project_id and f.submission_type in ('incident','safety','work_injury','invoice','receipt','voice_note'))) $$;
+-- A selection often has no file, so its labels are checked without one.
+create or replace function private.guest_selection_ok(p_evidence uuid) returns boolean language sql stable security definer set search_path='' as $$
+ select exists(select 1 from public.evidence e where e.id=p_evidence and e.evidence_type='selection'
+  and coalesce(e.metadata->>'capture_type','') !~* '(safety|injur|incident|invoice|receipt|voice_note)'
+  and (e.storage_path is null or private.guest_path_ok(e.project_id,e.storage_path))
+  and not exists(select 1 from public.field_submissions f where f.evidence_id=e.id and f.project_id=e.project_id and f.submission_type in ('incident','safety','work_injury','invoice','receipt','voice_note'))) $$;
+revoke all on function private.guest_path_ok(uuid,text), private.guest_shareable(uuid), private.guest_selection_ok(uuid) from public, anon, authenticated;
 
 create or replace function public.share_item(p_guest uuid,p_kind text,p_item uuid,p_on boolean) returns void
 language plpgsql security definer set search_path='' as $$
@@ -140,7 +146,7 @@ begin
   from public.project_activities a where a.project_id=g.project_id and (g.kind<>'sub' or lower(btrim(a.trade))=lower(btrim(g.trade))))); end if;
  if 'photos'=any(g.sections) then out:=out||jsonb_build_object('photos',(select coalesce(jsonb_agg(x.j),'[]') from (select jsonb_build_object('path',f.storage_path,'taken',coalesce(f.taken_at,f.occurred_at)) j
   from public.field_submissions f where f.project_id=g.project_id and f.submission_type='progress' and f.media_type like 'image%' and private.guest_path_ok(f.project_id,f.storage_path) order by f.created_at desc limit 200) x)); end if;
- if 'selections'=any(g.sections) then out:=out||jsonb_build_object('selections',(select coalesce(jsonb_agg(jsonb_build_object('title',e.title,'date',e.occurred_at) order by e.occurred_at),'[]') from public.evidence e where e.project_id=g.project_id and e.evidence_type='selection')); end if;
+ if 'selections'=any(g.sections) then out:=out||jsonb_build_object('selections',(select coalesce(jsonb_agg(jsonb_build_object('title',e.title,'date',e.occurred_at) order by e.occurred_at),'[]') from public.evidence e where e.project_id=g.project_id and e.evidence_type='selection' and private.guest_selection_ok(e.id))); end if;
  if 'contract'=any(g.sections) then out:=out||jsonb_build_object('contract',(select p.original_budget from public.projects p where p.id=g.project_id)); end if;
  out:=out||jsonb_build_object('change_orders',(select coalesce(jsonb_agg(jsonb_build_object('id',c.id,'number',c.number,'title',c.title,'description',c.description,'amount',c.amount,'days',c.schedule_impact_days,'status',c.status) order by c.number),'[]')
   from public.change_orders c where c.project_id=g.project_id and c.status in ('sent','approved','declined')

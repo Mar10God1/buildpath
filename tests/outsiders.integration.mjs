@@ -33,6 +33,16 @@ await assert.rejects(()=>view(SUB,c.id),/not shared/);await assert.rejects(()=>v
 await as(OWNER,()=>q('select public.set_guest_access($1,$2)',[c.id,'money']));
 v=await view(CLIENT,c.id);assert.deepEqual(v.change_orders.map(x=>x.title),['Sent']);assert.equal(v.contract,900);assert.doesNotMatch(JSON.stringify(v),/SECRET/);
 for(const u of [PM,CLIENT])await assert.rejects(()=>as(u,()=>q('select public.set_guest_access($1,$2)',[c.id,'money'])),/not be found/);
+// Selections show with or without a file, and stop the moment one is marked a safety record, by label or by its capture.
+await db.exec(`insert into public.evidence(id,project_id,evidence_type,title,storage_path,metadata,created_by) values('${id('e6')}','${A}','selection','Tile',null,'{}','${OWNER}'),('${id('e7')}','${A}','selection','Paint','${A}/paint.pdf','{}','${OWNER}'),('${id('e8')}','${A}','selection','HurtA',null,'{"capture_type":"incident"}','${OWNER}'),('${id('e9')}','${A}','selection','HurtB',null,'{"capture_type":"safety"}','${OWNER}')`);
+const picks=async()=>(await view(CLIENT,c.id)).selections.map(x=>x.title).sort();
+assert.deepEqual(await picks(),['Paint','Tile']);
+for(const t of ['safety','incident','work_injury']){
+ for(const e of ['e6','e7']){await db.query(`update public.evidence set metadata=$1 where id=$2`,[JSON.stringify({capture_type:t}),id(e)]);}
+ assert.deepEqual(await picks(),[],t);await db.exec(`update public.evidence set metadata='{}' where id in('${id('e6')}','${id('e7')}')`);
+}
+await db.exec(`insert into public.field_submissions(project_id,submitted_by,submission_type,evidence_id) values('${A}','${OWNER}','incident','${id('e6')}')`);
+assert.deepEqual(await picks(),['Paint']);
 // One item, without the rest of the job.
 await as(OWNER,()=>q('select public.set_guest_access($1,$2)',[c.id,'custom']));
 await share(c.id,'change_order',id('d1'));await share(c.id,'document',id('e1'));
