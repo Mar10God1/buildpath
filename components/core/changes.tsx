@@ -73,8 +73,7 @@ export function Changes({ projectId, refresh }: { projectId: string; refresh: ()
     setBusy(entry.id + (batch ? "all" : "")); setMsg("");
     try {
       const s = createClient();
-      const { data } = await s.auth.getUser();
-      const r = await undoAutomation(s, data.user?.id ?? null, entry.id, { batch });
+      const r = await undoAutomation(s, entry.id, { batch });
       setMsg(r.kept ? `Undid ${r.undone}. ${r.kept} stayed: ${r.reason}` : "Undone.");
       await load(); refresh();
     } catch (e) { setMsg(e instanceof Error ? e.message : "Could not undo that."); }

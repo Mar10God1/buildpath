@@ -32,11 +32,11 @@ function fixture() {
     jobs: [], candidates: [], feedback: [], evidence: { id: "10000000-0000-4000-a000-000000000001", project_id: "20000000-0000-4000-a000-000000000001", raw_text: text,
       metadata: { source: "conversation_intelligence", transcript_reviewed: true }, storage_path: null } };
   const db = {
-    rpc: async () => ({ data: { upload_documents: state.allow, view_documents: state.allow }, error: null }),
+    rpc: async (fn, args) => fn === "rejected_automation_keys" ? { data: state.feedback.filter(f => f.kind === args.p_kind && args.p_keys.includes(f.subject_key)).map(f => f.subject_key), error: null } : ({ data: { upload_documents: state.allow, view_documents: state.allow }, error: null }),
     from(table) {
       const q = { action: "select", filters: [], values: null, options: null, one: false,
         select(_columns, options) { this.options = options; return this; },
-        eq(key, value) { this.filters.push([key, value]); return this; }, in() { return this; }, range() { return this; },
+        eq(key, value) { this.filters.push([key, value]); return this; },
         insert(values) { this.action = "insert"; this.values = values; return this; },
         update(values) { this.action = "update"; this.values = values; return this; },
         upsert(values) { this.action = "upsert"; this.values = values; return this; },
@@ -44,7 +44,7 @@ function fixture() {
         then(resolve, reject) {
           try {
             state.evidence.metadata.transcript_reviewed = state.reviewed;
-            const rows = table === "ingestion_jobs" ? state.jobs : table === "extraction_candidates" ? state.candidates : table === "automation_feedback" ? state.feedback : [state.evidence];
+            const rows = table === "ingestion_jobs" ? state.jobs : table === "extraction_candidates" ? state.candidates : [state.evidence];
             let found = rows.filter(r => this.filters.every(([k, v]) => r[k] === v));
             if (this.action === "insert" || this.action === "upsert") {
               const added = [];

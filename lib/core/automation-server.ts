@@ -8,27 +8,22 @@ import {UNDO_ARRAY_COLUMNS,feedbackKeyFor,validUndoSteps,type AutomationEntry,ty
 type Db=any;
 export const AUTOMATION_COLUMNS='id,kind,title,detail,href,source,batch_id,record_table,record_id,created_at,undone_at,undo';
 
-/** Remembers a correction so automation can skip the same guess next time. Never throws. */
-export async function recordFeedback(s:Db,projectId:string,userId:string|null,kind:string,subjectKey:string,decision:'rejected'|'corrected'|'accepted'|'skipped',detail:Record<string,unknown>={}){
- if(!kind||!subjectKey||!projectId)return;
- try{await s.from('automation_feedback').upsert({project_id:projectId,user_id:userId,kind:kind.slice(0,60),subject_key:subjectKey.slice(0,500),decision,detail,created_at:new Date().toISOString()},{onConflict:'project_id,kind,subject_key'});}catch{}
-}
-
-/** Keys people have rejected or skipped on this job for one kind of guess. Automation must not repeat these. */
-export async function rejectedKeys(s:Db,projectId:string,kind:string):Promise<Set<string>>{
- const keys=new Set<string>();
- for(let offset=0;;offset+=1000){
-  const {data,error}=await s.from('automation_feedback').select('subject_key').eq('project_id',projectId).eq('kind',kind).in('decision',['rejected','skipped']).range(offset,offset+999);
-  if(error)return keys;
-  for(const row of data||[])keys.add(row.subject_key);
-  if(!data||data.length<1000)return keys;
+/** Which of these guesses people have rejected or skipped on this job. Automation must not repeat them. The database
+ *  records a rejection itself when a change is undone, and answers only about the keys asked for. */
+export async function rejectedKeys(s:Db,projectId:string,kind:string,keys:string[]):Promise<Set<string>>{
+ const wanted=[...new Set(keys.filter(Boolean))],out=new Set<string>();
+ for(let i=0;i<wanted.length;i+=200){
+  const {data,error}=await s.rpc('rejected_automation_keys',{p_project:projectId,p_kind:kind,p_keys:wanted.slice(i,i+200)});
+  if(error)return out;
+  for(const k of data||[])out.add(String(k));
  }
+ return out;
 }
 
 /** The rows nobody has already undone on this job. Writers of suggestions pass their rows through this first. */
 export async function withoutRejected<T extends Record<string,unknown>>(s:Db,projectId:string,table:string,rows:T[]):Promise<T[]>{
  if(!rows.length)return rows;
- const keys=await rejectedKeys(s,projectId,table);
+ const keys=await rejectedKeys(s,projectId,table,rows.map(r=>feedbackKeyFor(table,r)||''));
  return keys.size?rows.filter(r=>!keys.has(feedbackKeyFor(table,r)||'')):rows;
 }
 
@@ -90,11 +85,13 @@ async function runStep(s:Db,step:UndoStep){
 }
 
 /** Reverses one automatic change (or its whole batch) and remembers the rejection. Returns how many were undone and how many had to stay. */
-export async function undoAutomation(s:Db,userId:string|null,id:string,{batch=false}={}){
- const {data:first,error}=await s.from('automation_log').select('id,batch_id,project_id').eq('id',id).maybeSingle();
+export async function undoAutomation(s:Db,id:string,{batch=false}={}){
+ const {data:first,error}=await s.from('automation_log').select('id,batch_id,project_id,organization_id').eq('id',id).maybeSingle();
  if(error||!first)throw Error('That change could not be found.');
- let q=s.from('automation_log').select('id,project_id,undo,undone_at,feedback_kind,feedback_key');
+ let q=s.from('automation_log').select('id,undo,undone_at');
  q=batch&&first.batch_id?q.eq('batch_id',first.batch_id):q.eq('id',id);
+ // Only this job's (or this company's) changes, whatever the batch says.
+ q=first.project_id?q.eq('project_id',first.project_id):q.eq('organization_id',first.organization_id);
  const {data:rows,error:loadError}=await q.order('created_at',{ascending:false});
  if(loadError)throw Error('Could not load that change.');
  let undone=0;const problems:string[]=[];
@@ -108,8 +105,7 @@ export async function undoAutomation(s:Db,userId:string|null,id:string,{batch=fa
    problems.push(e instanceof Error?e.message:String(e));continue;
   }
   const marked=await s.from('automation_log').update({undone_at:new Date().toISOString()}).eq('id',row.id).select('id');
-  if(marked.error)throw Error('The change was reversed, but could not be marked as undone.');
-  if(row.project_id&&row.feedback_kind&&row.feedback_key)await recordFeedback(s,row.project_id,userId,row.feedback_kind,row.feedback_key,'rejected',{automation_id:row.id});
+  if(marked.error||!(marked.data||[]).length)throw Error('The change was reversed, but could not be marked as undone.');
   undone++;
  }
  if(!undone&&problems.length)throw Error(problems[0]);

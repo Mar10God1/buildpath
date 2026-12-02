@@ -46,5 +46,10 @@ export function fakeClient(db, user) {
       finally { await db.exec(`reset role; select set_config('request.jwt.claim.sub','',false), set_config('buildpath.writer','',false)`); }
     }
   }
-  return {from: t => new Q(t)};
+  return {from: t => new Q(t), rpc: async (fn, args) => {
+    await db.exec(`select set_config('request.jwt.claim.sub','${user}',false); set role authenticated`);
+    try { const k = Object.keys(args); return {data: (await db.query(`select to_jsonb(x) j from public."${fn}"(${k.map((n, i) => `${n} => $${i + 1}`).join(',')}) x`, Object.values(args))).rows.map(r => r.j), error: null}; }
+    catch (e) { return {data: null, error: {message: e.message}}; }
+    finally { await db.exec(`reset role; select set_config('request.jwt.claim.sub','',false)`); }
+  }};
 }
