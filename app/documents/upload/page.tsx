@@ -8,7 +8,7 @@ import { AppSidebar } from "@/components/app-sidebar";
 import { getProjectVisual } from "@/lib/project-visuals";
 
 type Project={id:string;organization_id:string;name:string;project_type:string|null;hero_image_url:string|null};
-type Candidate={id:string;candidate_type:string;candidate_key:string|null;proposed_value:Record<string,unknown>;confidence:number|null;status:string};
+type Candidate={id:string;candidate_type:string;candidate_key:string|null;proposed_value:Record<string,unknown>;confidence:number|null;status:string;source_page:number|null;source_excerpt:string|null;match_status:string|null;job:{storage_path:string}|null};
 type Evidence={id:string;title:string|null;evidence_type:string;created_at:string};
 
 export default function UploadExtractPage(){
@@ -29,10 +29,10 @@ export default function UploadExtractPage(){
   if(!p){window.location.href="/setup";return}
   setProject(p);if(p.hero_image_url){const signed=await s.storage.from("project-assets").createSignedUrl(p.hero_image_url,3600);setHeroImage(signed.data?.signedUrl||getProjectVisual(p.project_type).image)}else setHeroImage(getProjectVisual(p.project_type).image);
   const [cr,er]=await Promise.all([
-   s.from("extraction_candidates").select("id,candidate_type,candidate_key,proposed_value,confidence,status").eq("project_id",p.id).eq("status","pending").order("created_at",{ascending:false}).limit(50),
+   s.from("extraction_candidates").select("id,candidate_type,candidate_key,proposed_value,confidence,status,source_page,source_excerpt,match_status,job:ingestion_jobs(storage_path)").eq("project_id",p.id).eq("status","pending").order("created_at",{ascending:false}).limit(50),
    s.from("evidence").select("id,title,evidence_type,created_at").eq("project_id",p.id).order("created_at",{ascending:false}).limit(30)
   ]);
-  if(!cr.error)setCandidates((cr.data||[]) as Candidate[]);
+  if(!cr.error)setCandidates((cr.data||[]) as unknown as Candidate[]);
   if(!er.error)setEvidence((er.data||[]) as Evidence[]);
  }
 
@@ -123,6 +123,14 @@ export default function UploadExtractPage(){
   await load();
  }
 
+ async function openSource(c:Candidate){
+  if(!c.job)return;
+  const tab=window.open("","_blank");
+  const r=await createClient().storage.from("project-evidence").createSignedUrl(c.job.storage_path,600);
+  if(r.error||!tab){tab?.close();setMsg(r.error?.message||"Your browser blocked the document.");return}
+  tab.opener=null;tab.location.href=r.data.signedUrl+(c.source_page?"#page="+c.source_page:"");
+ }
+
  function summary(c:Candidate){
   const v=c.proposed_value;
   for(const key of ["summary","description","detail","email","amount_text","vendor_name","date"]){
@@ -149,7 +157,7 @@ export default function UploadExtractPage(){
   <div className="extraction-grid">
    <section className="panel extraction-results"><div className="panel-title"><div><h3><span className="spark">✦</span> Extraction Results</h3><p className="panel-copy">Review and confirm proposed information before it becomes part of the project record.</p></div><span className="review-count">{candidates.length} pending</span></div>
     <div className="extract-tabs"><button className="active">All Items ({candidates.length})</button><button>Timeline Events ({candidates.filter(c=>c.candidate_type==="event").length})</button><button>Cost Items ({candidates.filter(c=>c.candidate_type==="cost").length})</button><button>People & Companies ({candidates.filter(c=>["person","company"].includes(c.candidate_type)).length})</button></div>
-    <div className="extract-table"><div className="extract-head"><span>Type</span><span>Extracted Information</span><span>Confidence</span><span>Actions</span></div>{candidates.length?candidates.map(x=><div className="extract-row" key={x.id}><span><b className="extract-icon">{x.candidate_type.slice(0,1).toUpperCase()}</b>{x.candidate_type.replaceAll("_"," ")}</span><div><strong>{typeof x.proposed_value.title==="string"?x.proposed_value.title:(x.candidate_key||"Extracted fact")}</strong><small>{summary(x)}</small></div><span className="confidence"><i/> {x.confidence!==null?Math.round(x.confidence*100)+"%":"—"}</span><div className="review-actions"><button onClick={()=>void review(x,"accepted")}>✓ Accept</button><button onClick={()=>void review(x,"rejected")}>×</button></div></div>):<div className="empty-state"><p>No extracted facts are waiting for review.</p></div>}</div>
+    <div className="extract-table"><div className="extract-head"><span>Type</span><span>Extracted Information</span><span>Confidence</span><span>Actions</span></div>{candidates.length?candidates.map(x=><div className="extract-row" key={x.id}><span><b className="extract-icon">{x.candidate_type.slice(0,1).toUpperCase()}</b>{x.candidate_type.replaceAll("_"," ")}</span><div><strong>{typeof x.proposed_value.title==="string"?x.proposed_value.title:(x.candidate_key||"Extracted fact")}</strong><small>{summary(x)}</small>{x.source_excerpt&&<small>{x.match_status==="not_found"?"These words were not found in the document: ":"“"}{x.source_excerpt}{x.match_status==="not_found"?"":"”"}</small>}{x.job&&<button className="text-button" onClick={()=>void openSource(x)}>{x.source_page?"Open page "+x.source_page:"Open document"}</button>}</div><span className="confidence"><i/> {x.confidence!==null?Math.round(x.confidence*100)+"%":"—"}</span><div className="review-actions"><button onClick={()=>void review(x,"accepted")}>✓ Accept</button><button onClick={()=>void review(x,"rejected")}>×</button></div></div>):<div className="empty-state"><p>No extracted facts are waiting for review.</p></div>}</div>
    </section>
    <section className="panel recent-upload-card"><div className="panel-title"><h3>◷ &nbsp; Recent Uploads & Evidence</h3><span className="text-button">View All →</span></div><div className="recent-file-list">{evidence.map(e=><div key={e.id}><span className="file-badge">PDF</span><p><strong>{e.title||"Untitled evidence"}</strong><small>{new Date(e.created_at).toLocaleString()}</small></p><span className="status-pill approved">Completed</span></div>)}</div></section>
   </div>

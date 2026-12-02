@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { BuildPathLogo } from "@/components/buildpath-logo";
 import { ConversationIntelligence } from "@/components/conversation-intelligence";
 import { Communications } from "@/components/communications";
+import { DataIn } from "@/components/core/data-in";
 import { Changes } from "@/components/core/changes";
 import { AiHelp, UnfinishedDocuments, WhatChanged, useJobUpkeep } from "@/components/core/job-upkeep";
 import { AdaptiveSettings } from "@/components/adaptive-settings";
@@ -132,13 +133,14 @@ export function Workspace(){
    {section==="Timeline"&&access.view_timeline&&<Timeline project={project} events={events} canEdit={access.edit_timeline} refresh={()=>load(project)}/>}
    {section==="Ask BuildPath"&&access.view_timeline&&<Ask project={project} companies={companies} evidence={evidence} events={events}/>}
    {section==="People & Companies"&&access.view_people&&<PeopleCompanies project={project} companies={companies} people={people} canManage={access.manage_people} refresh={()=>load(project)}/>}
+   {section==="People & Companies"&&access.manage_people&&<DataIn key={project.organization_id} organizationId={project.organization_id} refresh={refreshEvents}/>}
    {section==="Documents"&&access.view_documents&&<Documents project={project} evidence={evidence} canUpload={access.upload_documents} refresh={()=>load(project)}/>}
    {section==="Conversations"&&access.view_documents&&<ConversationIntelligence key={project.id} projectId={project.id}/>}
    {section==="Changes"&&access.view_timeline&&<Changes key={project.id} projectId={project.id} refresh={refreshEvents}/>}
    {section==="Costs"&&access.view_costs&&<Costs project={project} events={events}/>}
    {section==="Schedule"&&access.view_timeline&&<Schedule project={project} events={events}/>}
    {section.startsWith("Adaptive:")&&moduleAllowed(section.slice(9) as ModuleKey,access)&&<AdaptivePlaceholder moduleKey={section.slice(9) as ModuleKey} project={adaptiveProject} events={events} evidence={evidence}/>}
-   {section==="Project Data"&&access.manage_project&&<><AdaptiveSettings project={adaptiveProject} requirements={requirements} modules={adaptiveModules} companyCount={companies.length} documentCount={evidence.length} refresh={()=>load(project)}/><ProjectData project={project} companies={companies} refresh={()=>load(project)}/></>}
+   {section==="Project Data"&&access.manage_project&&<><AdaptiveSettings project={adaptiveProject} requirements={requirements} modules={adaptiveModules} companyCount={companies.length} documentCount={evidence.length} refresh={()=>load(project)}/><DataIn key={project.id} projectId={project.id} refresh={refreshEvents}/><ProjectData project={project} companies={companies} refresh={()=>load(project)}/></>}
   {section==="Access & Roles"&&access.manage_access&&<ProjectAccessAdmin projectId={project.id}/>}
   </main>
  </div>
