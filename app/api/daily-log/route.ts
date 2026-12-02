@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseForRequest } from "@/lib/supabase/server";
 import { BUILDER_SYSTEM, CLAUDE_MODEL, aiConfigured, claudeStructured } from "@/lib/ai/claude";
+import { asAutomaticWriter } from "@/lib/core/automatic-writer";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -113,7 +114,8 @@ Weather: only if the captures mention or clearly show it; otherwise "Not recorde
       },
     });
 
-    const saved = await supabase
+    // An AI draft: the confidence gate scores it 1 and keeps it from overwriting anything a person entered.
+    const saved = await asAutomaticWriter(supabase, "ai_draft")
       .from("daily_logs")
       .upsert(
         {

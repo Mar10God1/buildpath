@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseForRequest } from "@/lib/supabase/server";
 import { BUILDER_SYSTEM, CLAUDE_MODEL, aiConfigured, claudeStructured } from "@/lib/ai/claude";
+import { asAutomaticWriter } from "@/lib/core/automatic-writer";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -89,7 +90,8 @@ Rules:
     const next = await supabase.rpc("next_change_order_number", { p_project_id: projectId });
     if (next.error) throw next.error;
 
-    const saved = await supabase
+    // An AI draft: the confidence gate scores it 1 and keeps it from overwriting anything a person entered.
+    const saved = await asAutomaticWriter(supabase, "ai_draft")
       .from("change_orders")
       .insert({
         project_id: projectId,

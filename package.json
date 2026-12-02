@@ -8,9 +8,10 @@
     "start": "next start",
     "test:conversations": "node --experimental-strip-types --test tests/conversation-intelligence.test.mjs",
     "test:verticals": "node --experimental-strip-types --no-warnings --import ./tests/resolve-ts.mjs --test tests/verticals-engines.test.ts",
+    "test:core": "node --experimental-strip-types --no-warnings --import ./tests/resolve-ts.mjs tests/confidence-scale.test.mjs && node tests/confidence-writer-guard.test.cjs",
     "typecheck": "tsc --noEmit",
     "test:migrations": "node tests/migrations-layout.test.cjs",
-    "test:integration": "node tests/baseline.integration.mjs",
+    "test:integration": "node tests/baseline.integration.mjs && node --experimental-strip-types --no-warnings --import ./tests/resolve-ts.mjs tests/confidence-scale.integration.mjs",
     "test:db": "npm run test:migrations && npm run test:integration",
     "db:snapshot": "node scripts/schema-snapshot.mjs"
   },

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { PDFParse } from "pdf-parse";
 import { BUILDER_SYSTEM, CLAUDE_MODEL, aiConfigured, claudeStructured } from "@/lib/ai/claude";
+import { asAutomaticWriter } from "@/lib/core/automatic-writer";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -139,7 +140,7 @@ export async function POST(req:NextRequest){
     if(method==="pattern")found=candidates(text,fileName);
     if(found.length){
       const rows=found.map(c=>({...c,job_id:job.data.id,project_id:projectId}));
-      const ins=await supabase.from("extraction_candidates").insert(rows);
+      const ins=await asAutomaticWriter(supabase,"ai_draft").from("extraction_candidates").insert(rows);
       if(ins.error) throw ins.error;
     }
     await supabase.from("evidence").update({raw_text:text.slice(0,100000),metadata:{extraction:method,candidate_count:found.length,...(aiError?{ai_error:aiError}:{})}}).eq("id",ev.data.id);

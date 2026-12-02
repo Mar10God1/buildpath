@@ -1,5 +1,7 @@
 import { NextRequest } from "next/server";
 import { createClient, type SupabaseClient, type User } from "@supabase/supabase-js";
+// Registers asAutomaticWriter so library code can declare its source to the confidence gate.
+import "@/lib/core/automatic-writer";
 
 /**
  * Builds a Supabase client that acts as the signed-in user (so row-level security

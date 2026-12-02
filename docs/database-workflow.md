@@ -51,12 +51,21 @@ npm run -s db:snapshot > after.tsv
 
 ## 3. Apply it to production
 
-Follow `CLAUDE.md` on who approves a production change. Use the Supabase MCP `apply_migration` tool with the file's
-name and contents. It records the change under the time it ran, not the file's timestamp, so afterwards read the
-recorded version (`list_migrations`) and rename the file to match it before merging. Apply before the code that
-needs it reaches `main`.
+Follow `CLAUDE.md` on who approves a production change. Apply the file itself, in one transaction, together with
+its line in the migration record, so the record carries the file's own timestamp:
 
-(`supabase db push` is the better tool once the live record has been tidied; see `supabase/README.md`.)
+```bash
+eval "$(supabase db dump --linked --dry-run 2>/dev/null | grep '^export PG')"   # the CLI's temporary login, not printed
+f=supabase/migrations/<timestamp>_<name>.sql
+PGOPTIONS="-c role=postgres -c lock_timeout=10s" psql -X -q -v ON_ERROR_STOP=1 --single-transaction -f "$f" \
+  -c "insert into supabase_migrations.schema_migrations(version,name) values('<timestamp>','<name>')"
+```
+
+If anything fails, nothing is applied. Apply before the code that needs it reaches `main`.
+
+The Supabase MCP `apply_migration` tool also works, but it records the change under the time it ran, so the file
+must then be renamed to the recorded version (`list_migrations`) before merging. `supabase db push` becomes the
+better tool once the live record has been tidied; see `supabase/README.md`.
 
 ## 4. Check production, then merge
 
