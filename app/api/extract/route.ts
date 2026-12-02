@@ -3,6 +3,7 @@ import { createClient } from "@supabase/supabase-js";
 import { PDFParse } from "pdf-parse";
 import { BUILDER_SYSTEM, CLAUDE_MODEL, aiConfigured, claudeStructured } from "@/lib/ai/claude";
 import { asAutomaticWriter } from "@/lib/core/automatic-writer";
+import { withoutRejected } from "@/lib/core/automation-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -138,6 +139,7 @@ export async function POST(req:NextRequest){
       }catch(e:any){aiError=e?.message||"AI extraction failed";}
     }
     if(method==="pattern")found=candidates(text,fileName);
+    found=await withoutRejected(supabase,projectId,"extraction_candidates",found);
     if(found.length){
       const rows=found.map(c=>({...c,job_id:job.data.id,project_id:projectId}));
       const ins=await asAutomaticWriter(supabase,"ai_draft").from("extraction_candidates").insert(rows);

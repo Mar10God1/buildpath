@@ -29,14 +29,14 @@ test("fabricated quotations, unclear passages, and unsupported action kinds are 
 // against a database double. No live user data or paid model calls are used.
 function fixture() {
   const state = { authorized: true, allow: true, reviewed: true, calls: 0, fail: false,
-    jobs: [], candidates: [], evidence: { id: "10000000-0000-4000-a000-000000000001", project_id: "20000000-0000-4000-a000-000000000001", raw_text: text,
+    jobs: [], candidates: [], feedback: [], evidence: { id: "10000000-0000-4000-a000-000000000001", project_id: "20000000-0000-4000-a000-000000000001", raw_text: text,
       metadata: { source: "conversation_intelligence", transcript_reviewed: true }, storage_path: null } };
   const db = {
     rpc: async () => ({ data: { upload_documents: state.allow, view_documents: state.allow }, error: null }),
     from(table) {
       const q = { action: "select", filters: [], values: null, options: null, one: false,
         select(_columns, options) { this.options = options; return this; },
-        eq(key, value) { this.filters.push([key, value]); return this; },
+        eq(key, value) { this.filters.push([key, value]); return this; }, in() { return this; }, range() { return this; },
         insert(values) { this.action = "insert"; this.values = values; return this; },
         update(values) { this.action = "update"; this.values = values; return this; },
         upsert(values) { this.action = "upsert"; this.values = values; return this; },
@@ -44,7 +44,7 @@ function fixture() {
         then(resolve, reject) {
           try {
             state.evidence.metadata.transcript_reviewed = state.reviewed;
-            const rows = table === "ingestion_jobs" ? state.jobs : table === "extraction_candidates" ? state.candidates : [state.evidence];
+            const rows = table === "ingestion_jobs" ? state.jobs : table === "extraction_candidates" ? state.candidates : table === "automation_feedback" ? state.feedback : [state.evidence];
             let found = rows.filter(r => this.filters.every(([k, v]) => r[k] === v));
             if (this.action === "insert" || this.action === "upsert") {
               const added = [];
@@ -68,12 +68,16 @@ function fixture() {
   const automaticWriter = {};
   runInNewContext(ts.transpileModule(readFileSync(new URL("../lib/core/automatic-writer.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,
     { exports: automaticWriter, globalThis: {}, Symbol, Error, Proxy, Reflect, Set, Math, Number });
+  // The real check that leaves out suggestions someone already undid.
+  const load = (file, deps) => { const out = {}; runInNewContext(ts.transpileModule(readFileSync(new URL(file, import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports: out, require: n => deps[n], Set, Error }); return out; };
+  const automationServer = load("../lib/core/automation-server.ts", { "./automation": load("../lib/core/automation.ts", {}), "./confidence-scale": {} });
   const exports = {};
   const code = ts.transpileModule(readFileSync(new URL("../app/api/conversations/extract/route.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   runInNewContext(code, { exports, Date, Error,
     require: name => name === "next/server" ? { NextResponse: { json: (data, opts) => new Response(JSON.stringify(data), opts) } }
       : name.endsWith("supabase/server") ? { supabaseForRequest: async () => state.authorized ? { supabase: db, user: { id: "user" } } : null }
       : name.endsWith("ai/claude") ? { aiConfigured: () => true, claudeStructured: async () => { state.calls++; if (state.fail) throw new Error("Temporary model failure"); return { actions: [action] }; } }
+      : name.endsWith("core/automation-server") ? automationServer
       : name.endsWith("core/automatic-writer") ? automaticWriter
       : name.endsWith("conversation-intelligence") ? { validateConversationActions, CONVERSATION_SYSTEM: "test", MAX_TRANSCRIPT_LENGTH: 24000, conversationSchema: {} }
       : require(name),
@@ -92,6 +96,11 @@ test("extraction writes drafts; repeated processing creates no duplicates", asyn
   assert.equal(f.state.candidates[0].status, "pending");
   assert.equal(f.state.candidates[0].proposed_value.automation.state, "draft");
   assert.equal(f.state.candidates[0].proposed_value.automation.requires_confirmation, true);
+});
+test("a suggestion someone undid is not made again", async () => {
+  const f = fixture();
+  f.state.feedback.push({ project_id: f.state.evidence.project_id, kind: "extraction_candidates", subject_key: "conversation:material_request|drywall delivery" });
+  assert.equal((await f.post()).status, 200); assert.equal(f.state.candidates.length, 0); assert.equal(f.state.jobs[0].status, "complete");
 });
 test("failed model call retains saved evidence and can be retried", async () => {
   const f = fixture(); f.state.fail = true;

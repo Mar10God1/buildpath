@@ -13,13 +13,14 @@ export type ModulePreference = { module_key:string; visibility:"visible"|"availa
 export type ModuleKey =
   | "home"|"timeline"|"documents"|"ask"|"field_capture"|"schedule"|"cost"|"vendors"|"selections"
   | "inspections"|"rfis"|"submittals"|"change_orders"|"daily_reports"|"compliance"
-  | "procurement"|"safety"|"commissioning"|"people"|"project_data"|"conversations"|"communications";
+  | "procurement"|"safety"|"commissioning"|"people"|"project_data"|"conversations"|"communications"|"changes";
 
 export type ModuleDecision={key:ModuleKey;label:string;icon:string;visibility:"visible"|"available"|"hidden";reason:string;priority:number};
 
 const meta:Record<ModuleKey,{label:string;icon:string}>={
  conversations:{label:"Conversations",icon:"◉"},
  communications:{label:"Calls & Texts",icon:"◌"},
+ changes:{label:"Changes",icon:"↺"},
  home:{label:"Home",icon:"⌂"},timeline:{label:"Timeline",icon:"◷"},documents:{label:"Documents",icon:"▤"},ask:{label:"Ask BuildPath",icon:"?"},field_capture:{label:"Field Capture",icon:"＋"},
  schedule:{label:"Schedule",icon:"▣"},cost:{label:"Cost",icon:"$"},vendors:{label:"Vendors & Subs",icon:"♟"},selections:{label:"Selections",icon:"◇"},
  inspections:{label:"Inspections",icon:"✓"},rfis:{label:"RFIs",icon:"?"},submittals:{label:"Submittals",icon:"▧"},change_orders:{label:"Change Orders",icon:"△"},
@@ -58,6 +59,7 @@ export function buildWorkspace(p:AdaptiveProject,reqs:ProjectRequirement[]=[],pr
  push(m,"field_capture","visible",90,"Photos, voice notes and receipts from the site");
  push(m,"daily_reports","visible",86,"BuildPath writes the daily log from field captures");
  push(m,"change_orders","visible",87,"Draft change orders from client requests");
+ push(m,"changes","visible",85,"Everything done automatically, with Undo");
  push(m,"project_data","visible",20,"Project configuration");
  push(m,"people","available",25,"Project relationships");
 
