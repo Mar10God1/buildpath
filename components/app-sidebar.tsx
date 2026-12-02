@@ -10,6 +10,7 @@ export function AppSidebar({projectId,active}:{projectId?:string;active?:string}
     ["☷","Daily Logs","/daily-logs"+q],
     ["△","Change Orders","/change-orders"+q],
     ["▥","Upload & Extract","/documents/upload"+q],
+    ["▦","Plans","/plans"+q],
     ["♟","Subs & Vendors","/vendors"+q],
     ["?","Ask BuildPath","/"+q]
   ];
