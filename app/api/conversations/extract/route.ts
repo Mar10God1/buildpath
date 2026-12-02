@@ -4,6 +4,7 @@ import { supabaseForRequest } from "@/lib/supabase/server";
 import { aiConfigured, claudeStructured } from "@/lib/ai/claude";
 import { CONVERSATION_SYSTEM, MAX_TRANSCRIPT_LENGTH, conversationSchema, validateConversationActions } from "@/lib/conversation-intelligence";
 import { asAutomaticWriter } from "@/lib/core/automatic-writer";
+import { withoutRejected } from "@/lib/core/automation-server";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -49,19 +50,21 @@ export async function POST(req: NextRequest) {
     const output = await claudeStructured<unknown>({ system: CONVERSATION_SYSTEM, prompt: `Conversation transcript:\n<transcript>\n${text}\n</transcript>`,
       toolName: "extract_conversation_drafts", toolDescription: "Propose evidence-backed information for automation review.", schema: conversationSchema, maxTokens: 5000 });
     const actions = validateConversationActions(output, text);
-    if (actions.length) {
-      const candidates = await asAutomaticWriter(supabase, "ai_draft").from("extraction_candidates").upsert(actions.map((action, i) => ({
+    // Suggestions someone already undid on this job are not made again.
+    const drafts = await withoutRejected(supabase, e.project_id, "extraction_candidates", actions.map((action, i) => ({
         id: stableId(`${id}:action:${i}`), job_id: id, project_id: e.project_id, candidate_type: "document_fact",
         candidate_key: `conversation:${action.kind}`, confidence: null, status: "pending",
         proposed_value: { ...action, evidence_id: e.id, source: "conversation_intelligence", description: action.source_quote,
           status: "draft", automation: { kind: action.kind, state: "draft", requires_confirmation: true, fields: action.fields } },
-      })), { onConflict: "id", ignoreDuplicates: true });
+      })));
+    if (drafts.length) {
+      const candidates = await asAutomaticWriter(supabase, "ai_draft").from("extraction_candidates").upsert(drafts, { onConflict: "id", ignoreDuplicates: true });
       if (candidates.error) throw candidates.error;
     }
-    const done = await supabase.from("ingestion_jobs").update({ status: actions.length ? "needs_review" : "complete", extracted_text: text,
-      extracted_metadata: { source: "conversation_intelligence", candidate_count: actions.length, execution_enabled: false }, completed_at: new Date().toISOString() }).eq("id", id);
+    const done = await supabase.from("ingestion_jobs").update({ status: drafts.length ? "needs_review" : "complete", extracted_text: text,
+      extracted_metadata: { source: "conversation_intelligence", candidate_count: drafts.length, execution_enabled: false }, completed_at: new Date().toISOString() }).eq("id", id);
     if (done.error) throw done.error;
-    return NextResponse.json({ jobId: id, candidateCount: actions.length });
+    return NextResponse.json({ jobId: id, candidateCount: drafts.length });
   } catch (error) {
     if (jobId) await supabase.from("ingestion_jobs").update({ status: "failed" }).eq("id", jobId);
     return NextResponse.json({ error: error instanceof Error ? error.message : "Extraction failed. Your saved transcript is available for retry." }, { status: 500 });

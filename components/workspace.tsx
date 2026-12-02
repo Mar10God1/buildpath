@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { BuildPathLogo } from "@/components/buildpath-logo";
 import { ConversationIntelligence } from "@/components/conversation-intelligence";
 import { Communications } from "@/components/communications";
+import { Changes } from "@/components/core/changes";
 import { AdaptiveSettings } from "@/components/adaptive-settings";
 import { getProjectVisual } from "@/lib/project-visuals";
 import { ProjectScheduleTimeline, categoryForEvent, type EventCategory } from "@/components/project-schedule-timeline";
@@ -25,7 +26,7 @@ function moduleAllowed(key:ModuleKey, permissions:PermissionSet){
  if(key==="conversations")return permissions.view_documents;
  if(key==="communications")return permissions.view_documents;
  if(key==="home")return permissions.view_project;
- if(key==="timeline"||key==="schedule"||key==="ask")return permissions.view_timeline;
+ if(key==="timeline"||key==="schedule"||key==="ask"||key==="changes")return permissions.view_timeline;
  if(key==="documents")return permissions.view_documents;
  if(key==="cost")return permissions.view_costs;
  if(key==="people")return permissions.view_people;
@@ -40,6 +41,7 @@ function moduleSection(key:ModuleKey){
  if(key==="conversations")return"Conversations";
  if(key==="communications")return"Calls & Texts";
  if(key==="home")return"Overview";
+ if(key==="changes")return"Changes";
  if(key==="timeline")return"Timeline";
  if(key==="documents")return"Documents";
  if(key==="ask")return"Ask BuildPath";
@@ -88,6 +90,8 @@ export function Workspace(){
 
  useEffect(()=>{(async()=>{const s=createClient();const auth=await s.auth.getUser();if(!auth.data.user){window.location.href="/login";return}const r=await s.from("projects").select("id,organization_id,name,address,city,state,project_type,baseline_start,target_finish,original_budget,status,hero_image_url,project_stage,user_role,construction_mode,funding_type,complexity_override").order("created_at",{ascending:false});if(r.error){setError(r.error.message);setLoading(false);return}const list=(r.data||[]) as Project[];setProjects(list);if(!list.length){window.location.href="/setup";return}const wanted=new URLSearchParams(window.location.search).get("project");await load(list.find(p=>p.id===wanted)||list[0])})()},[]);
 
+ // Reloads the timeline without leaving the section that is open.
+ async function refreshEvents(){if(!project)return;const r=await createClient().from("project_events").select("id,event_type,title,description,start_at,end_at,date_precision,status,cost_impact,schedule_impact_days").eq("project_id",project.id).order("start_at",{ascending:true});if(!r.error)setEvents((r.data||[]) as EventRow[])}
  async function logout(){await createClient().auth.signOut();window.location.href="/login"}
  if(loading&&!project)return <main className="setup-shell"><section className="setup-card"><p>Loading your job…</p></section></main>;
  if(!project)return null;
@@ -126,6 +130,7 @@ export function Workspace(){
    {section==="People & Companies"&&access.view_people&&<PeopleCompanies project={project} companies={companies} people={people} canManage={access.manage_people} refresh={()=>load(project)}/>}
    {section==="Documents"&&access.view_documents&&<Documents project={project} evidence={evidence} canUpload={access.upload_documents} refresh={()=>load(project)}/>}
    {section==="Conversations"&&access.view_documents&&<ConversationIntelligence key={project.id} projectId={project.id}/>}
+   {section==="Changes"&&access.view_timeline&&<Changes key={project.id} projectId={project.id} refresh={refreshEvents}/>}
    {section==="Costs"&&access.view_costs&&<Costs project={project} events={events}/>}
    {section==="Schedule"&&access.view_timeline&&<Schedule project={project} events={events}/>}
    {section.startsWith("Adaptive:")&&moduleAllowed(section.slice(9) as ModuleKey,access)&&<AdaptivePlaceholder moduleKey={section.slice(9) as ModuleKey} project={adaptiveProject} events={events} evidence={evidence}/>}
