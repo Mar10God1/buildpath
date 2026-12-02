@@ -1,7 +1,7 @@
 // Adapted from LifePath lib/ai-quota.ts @ f664ba8
 // Every AI call is counted against the signed-in person's daily limit and the monthly budget before it is made.
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { AI_DAILY_LIMITS, type AiFeature } from "@/lib/core/spending-limits";
+import { AI_DAILY_LIMITS, type AiFeature } from "../core/spending-limits";
 
 export type AiAccount = { supabase: SupabaseClient; feature: AiFeature };
 export type AiRefusal = "off" | "daily" | "account" | "paused" | "unavailable";

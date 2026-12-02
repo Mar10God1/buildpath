@@ -72,7 +72,7 @@ function fixture() {
   const load = (file, deps) => { const out = {}; runInNewContext(ts.transpileModule(readFileSync(new URL(file, import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports: out, require: n => deps[n], Set, Error }); return out; };
   const automationServer = load("../lib/core/automation-server.ts", { "./automation": load("../lib/core/automation.ts", {}), "./confidence-scale": {} });
   // The real AI limits.
-  const limits = load("../lib/ai/limits.ts", { "@/lib/core/spending-limits": load("../lib/core/spending-limits.ts", {}) });
+  const limits = load("../lib/ai/limits.ts", { "../core/spending-limits": load("../lib/core/spending-limits.ts", {}) });
   const exports = {};
   const code = ts.transpileModule(readFileSync(new URL("../app/api/conversations/extract/route.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   runInNewContext(code, { exports, Date, Error,
@@ -121,10 +121,10 @@ test("over a limit or with AI turned off, the person is told why and can retry",
 });
 test("an AI call is made only after it is counted, and never when refused", async () => {
   const load = (file, deps) => { const out = {}; runInNewContext(ts.transpileModule(readFileSync(new URL(file, import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, { exports: out, require: n => deps[n], process: { env: { ANTHROPIC_API_KEY: "test" } }, Error, Set, console: { error() {} }, JSON, Math, Object, Array }); return out; };
-  const limits = load("../lib/ai/limits.ts", { "@/lib/core/spending-limits": load("../lib/core/spending-limits.ts", {}) });
+  const limits = load("../lib/ai/limits.ts", { "../core/spending-limits": load("../lib/core/spending-limits.ts", {}) });
   let calls = 0;
   class Anthropic { messages = { create: async () => { calls++; return { stop_reason: "end_turn", content: [{ type: "text", text: "{}" }] }; } }; }
-  const claude = load("../lib/ai/claude.ts", { "@anthropic-ai/sdk": { __esModule: true, default: Anthropic }, "@/lib/ai/limits": limits });
+  const claude = load("../lib/ai/claude.ts", { "@anthropic-ai/sdk": { __esModule: true, default: Anthropic }, "./limits": limits });
   const ask = reply => claude.claudeStructured({ account: { supabase: { rpc: async () => reply }, feature: "text" }, system: "s", prompt: "p", toolName: "t", toolDescription: "d", schema: { type: "object", properties: {} } });
   for (const reply of [{ data: { allowed: false, reason: "daily" } }, { data: { allowed: false, reason: "new" } }, { data: null, error: { message: "down" } }, { data: null }]) await assert.rejects(() => ask(reply));
   assert.equal(calls, 0);

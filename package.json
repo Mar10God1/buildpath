@@ -12,7 +12,9 @@
     "typecheck": "tsc --noEmit",
     "test:migrations": "node tests/migrations-layout.test.cjs",
     "test:integration": "node tests/baseline.integration.mjs && node --experimental-strip-types --no-warnings --import ./tests/resolve-ts.mjs tests/confidence-scale.integration.mjs && node --experimental-strip-types --no-warnings --import ./tests/resolve-ts.mjs tests/records-and-locks.integration.mjs && node --experimental-strip-types --no-warnings --import ./tests/resolve-ts.mjs tests/automation.integration.mjs && node tests/vendor-access.integration.mjs && node --experimental-strip-types --no-warnings --import ./tests/resolve-ts.mjs tests/field-captures.integration.mjs && node --experimental-strip-types --no-warnings --import ./tests/resolve-ts.mjs tests/record-merge.integration.mjs && node --experimental-strip-types --no-warnings --import ./tests/resolve-ts.mjs tests/ai-limits.integration.mjs",
-    "test:db": "npm run test:migrations && npm run test:integration",
+    "test:ingestion": "node --experimental-strip-types --no-warnings --import ./tests/resolve-ts.mjs tests/blueprint-ingestion.test.mjs",
+    "test:ingestion:db": "node tests/blueprint-ingestion.integration.mjs",
+    "test:db": "npm run test:migrations && npm run test:integration && npm run test:ingestion:db",
     "db:snapshot": "node scripts/schema-snapshot.mjs"
   },
   "dependencies": {
@@ -21,10 +23,12 @@
     "@supabase/supabase-js": "2.117.2",
     "exifr": "7.1.3",
     "next": "^16.4.6",
+    "pdf-lib": "^1.17.1",
     "pdf-parse": "2.4.5",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "sharp": "^0.35.6"
+    "sharp": "^0.35.6",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.1",
