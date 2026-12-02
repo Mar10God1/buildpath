@@ -696,9 +696,18 @@ a{color:inherit}
 .plans-filters button{border:1px solid #d9d9d5;background:#fff;border-radius:99px;padding:4px 10px;font-size:10px;color:#555;cursor:pointer}
 .plans-filters button.active{border-color:var(--orange);color:#a64c10;background:#fff6ef;font-weight:800}
 .plans-table{margin-top:8px;border:1px solid #e6e5e1;border-radius:6px;overflow:hidden}
-.plans-row{display:grid;grid-template-columns:minmax(70px,.6fr) minmax(0,2fr) minmax(0,.9fr) minmax(0,.9fr) 72px;gap:10px;align-items:center;padding:8px 12px;border-top:1px solid #ecece9;font-size:12px}
+.plans-row{display:grid;grid-template-columns:minmax(70px,.6fr) minmax(0,2fr) minmax(0,.9fr) minmax(0,.9fr) 124px;gap:10px;align-items:center;padding:8px 12px;border-top:1px solid #ecece9;font-size:12px}
 .plans-row:first-child{border-top:0}
 .plans-row>span{min-width:0;overflow-wrap:anywhere}
 .plans-row small{color:var(--muted);font-size:10px}
 .plans-head{background:#f7f7f4;color:#6a7074;font-size:10px;font-weight:800}
-@media(max-width:900px){.plans-grid{grid-template-columns:1fr}.plans-row{grid-template-columns:minmax(60px,.7fr) minmax(0,2fr) 72px}.plans-row>span:nth-child(3),.plans-row>span:nth-child(4){display:none}}
+@media(max-width:900px){.plans-grid{grid-template-columns:1fr}.plans-row{grid-template-columns:minmax(60px,.7fr) minmax(0,2fr) 124px}.plans-row.editing{grid-template-columns:1fr 1fr}.plans-row.editing>.plans-row-actions{grid-column:1/-1;justify-content:flex-start}.plans-row>span:nth-child(3),.plans-row>span:nth-child(4){display:none}}
+.plans-row-actions{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;align-items:center}
+.plans-row.editing{background:#fffaf5}
+.plans-row.editing input,.plans-row.editing select{min-width:0;width:100%;padding:6px 8px;border:1px solid #cfd0cd;border-radius:4px;font:inherit;font-size:12px;background:#fff}
+.plans-row.editing input:focus,.plans-row.editing select:focus{outline:2px solid var(--orange);outline-offset:1px}
+.plans-row button:disabled{opacity:.6;cursor:default}
+.plans-set-actions{display:flex;gap:8px;align-items:center}
+.plans-set-actions button{background:#fff;color:#8f2f29;border:1px solid #e6bdb9;border-radius:4px;padding:5px 10px;cursor:pointer;font-size:11px}
+.plans-set-actions button:hover{background:#fde8e5}
+.plans-drop progress{width:min(240px,90%);height:8px;accent-color:var(--orange)}

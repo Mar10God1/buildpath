@@ -6,7 +6,7 @@ import {BlueprintSet,UploadRequest,contentTypeFor,disciplineFromSheetNumber,form
 import {availableProviders,resolveAdapter} from '../lib/ingestion/core/registry.ts';
 import {openPdf,splitPages} from '../lib/ingestion/processors/pdfSplitter.ts';
 import {processSet} from '../lib/ingestion/core/pipeline.ts';
-import {planFileProblem} from '../lib/ingestion/client.ts';
+import {planFileProblem,checkSheetEdit} from '../lib/ingestion/client.ts';
 import {normalizeTitleBlock} from '../lib/ingestion/processors/titleBlockOcr.ts';
 
 const id=x=>'00000000-0000-4000-8000-0000000000'+x,[ORG,JOB,SET]=['a1','b1','d1'].map(id);
@@ -24,6 +24,8 @@ assert.throws(()=>sheetFromRow({id:id('e1'),set_id:SET,sheet_number:'',disciplin
 // What the browser refuses before sending anything
 assert.equal(planFileProblem({name:'set.pdf',size:10}),null);assert.match(planFileProblem({name:'notes.docx',size:10}),/PDF, DWG/);
 assert.match(planFileProblem({name:'set.pdf',size:0}),/empty/);assert.match(planFileProblem({name:'set.pdf',size:201*1024*1024}),/200 MB/);
+assert.deepEqual(checkSheetEdit({sheetNumber:' A-101 ',sheetTitle:'First  Floor Plan ',discipline:'Architectural',revision:' Rev 2'}),{ok:true,value:{sheetNumber:'A-101',sheetTitle:'First Floor Plan',discipline:'Architectural',revision:'Rev 2'}});
+assert.equal(checkSheetEdit({sheetNumber:'  ',sheetTitle:'x',discipline:'Other',revision:''}).ok,false,'a sheet needs a number');assert.equal(checkSheetEdit({sheetNumber:'A1',sheetTitle:'',discipline:'Plumbing',revision:''}).ok,false);
 // Registry
 assert.deepEqual(availableProviders(),['upload']);assert.equal(resolveAdapter('upload').providerName,'upload');
 assert.equal(resolveAdapter('procore'),null,'a source that is not built yet');assert.equal(resolveAdapter('../etc'),null);
