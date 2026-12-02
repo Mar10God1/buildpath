@@ -1,5 +1,7 @@
 "use client";
 
+import { autoMerge } from "@/lib/core/record-auto-merge";
+import { existingMatch, type DuplicateRow } from "@/lib/core/record-duplicates";
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { AppSidebar } from "@/components/app-sidebar";
@@ -84,8 +86,8 @@ export default function UploadExtractPage(){
    const v=candidate.proposed_value;
    const name=typeof v.name==="string"?v.name.trim():"";
    if(name){
-    const existing=await s.from("companies").select("id").eq("organization_id",project.organization_id).ilike("name",name).limit(1);
-    if(!existing.data?.length)await s.from("companies").insert({organization_id:project.organization_id,name,company_type:"vendor"});
+    const known=await s.from("companies").select("id,name,company_type").eq("organization_id",project.organization_id).limit(5000);
+    if(!existingMatch("companies",{name},(known.data||[]) as unknown as DuplicateRow[])?.obvious)await s.from("companies").insert({organization_id:project.organization_id,name,company_type:"vendor"});
    }
   }
   if(status==="accepted"&&candidate.candidate_type==="person"){
@@ -116,6 +118,7 @@ export default function UploadExtractPage(){
    if(ins.error){setMsg(ins.error.message);return}
    setMsg("Draft change order created. Review it under Change Orders.");
   }
+  if(status==="accepted")await autoMerge(s,{organizationId:project.organization_id,projectId:project.id});
   await s.from("extraction_candidates").update({status,reviewed_at:new Date().toISOString()}).eq("id",candidate.id);
   await load();
  }

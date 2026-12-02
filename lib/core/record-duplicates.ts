@@ -55,7 +55,7 @@ export function duplicateMatch(table:DuplicateTable,a:DuplicateRow,b:DuplicateRo
  if(!day(a.start_at)||day(a.start_at)!==day(b.start_at))return null;
  const same=(k:string)=>agree(text(a[k]),text(b[k]));
  const exact=duplicateName(a.description)===duplicateName(b.description)||!text(a.description)||!text(b.description);
- return {reason:"Same event on the same day",obvious:exact&&agree(day(a.end_at),day(b.end_at))&&same("cost_impact")&&same("schedule_impact_days")&&same("status")&&text(a.date_precision)===text(b.date_precision)};
+ return {reason:"Same event on the same day",obvious:text(a.event_type)!=="meeting"&&exact&&agree(day(a.end_at),day(b.end_at))&&same("cost_impact")&&same("schedule_impact_days")&&same("status")&&text(a.date_precision)===text(b.date_precision)};
 }
 const pairKey=(a:string,b:string)=>[a,b].sort().join("|");
 /** `apart`: groups a person kept apart or unmerged (record_merge_history.record_ids). */
