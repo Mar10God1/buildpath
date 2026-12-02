@@ -48,7 +48,7 @@ export default function DailyLogsPage() {
   async function countCaptures(d: string) {
     if (!job) return;
     const { dayStart, dayEnd } = dayBounds(d);
-    const r = await createClient().from("field_submissions").select("id", { count: "exact", head: true }).eq("project_id", job.id).gte("created_at", dayStart).lt("created_at", dayEnd);
+    const r = await createClient().from("field_submissions").select("id", { count: "exact", head: true }).eq("project_id", job.id).gte("occurred_at", dayStart).lt("occurred_at", dayEnd);
     setCaptureCount(r.count ?? 0);
   }
   useEffect(() => { void loadLogs(); }, [job]);
