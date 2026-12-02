@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseForRequest } from "@/lib/supabase/server";
 import { BUILDER_SYSTEM, CLAUDE_MODEL, aiConfigured, claudeStructured } from "@/lib/ai/claude";
 import { asAutomaticWriter } from "@/lib/core/automatic-writer";
+import { photoMoments } from "@/lib/core/photo-moments";
+import { validLocation } from "@/lib/core/photo-metadata";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -9,7 +11,7 @@ export const maxDuration = 60;
 type Submission = {
   id: string; submission_type: string; title: string | null; notes: string | null; transcript: string | null;
   media_type: string | null; storage_path: string | null; amount: number | null; vendor_name: string | null;
-  occurred_at: string | null; created_at: string;
+  occurred_at: string | null; created_at: string; taken_at: string | null; latitude: number | null; longitude: number | null;
 };
 type LogDraft = {
   summary: string; work_completed: string; deliveries: string; issues: string;
@@ -48,11 +50,11 @@ export async function POST(req: NextRequest) {
 
     const subs = await supabase
       .from("field_submissions")
-      .select("id,submission_type,title,notes,transcript,media_type,storage_path,amount,vendor_name,occurred_at,created_at")
+      .select("id,submission_type,title,notes,transcript,media_type,storage_path,amount,vendor_name,occurred_at,created_at,taken_at,latitude,longitude")
       .eq("project_id", projectId)
-      .gte("created_at", dayStart)
-      .lt("created_at", dayEnd)
-      .order("created_at", { ascending: true });
+      .gte("occurred_at", dayStart)
+      .lt("occurred_at", dayEnd)
+      .order("occurred_at", { ascending: true });
     if (subs.error) throw subs.error;
     const rows = (subs.data || []) as Submission[];
     if (!rows.length) {
@@ -87,6 +89,14 @@ export async function POST(req: NextRequest) {
       return parts.join("\n");
     });
 
+    // Each visit to the job is one entry in the log.
+    const numberOf = new Map(rows.map((r, i) => [r.id, i + 1]));
+    const visits = photoMoments(rows.filter((r) => (r.media_type || "").startsWith("image/")).map((r) => ({
+      id: r.id, project_id: projectId, taken_at: r.taken_at,
+      location: validLocation({ latitude: r.latitude, longitude: r.longitude }),
+    })));
+    const visitText = visits.map((v, i) => `Visit ${i + 1}: ${v.start} to ${v.end}, captures ${v.photos.map((x) => "#" + numberOf.get(x.id)).join(", ")}`).join("\n");
+
     const p = project.data;
     const draft = await claudeStructured<LogDraft>({
       system: BUILDER_SYSTEM,
@@ -97,7 +107,10 @@ export async function POST(req: NextRequest) {
 These are the field captures from that day, oldest first.${images.length ? ` ${images.length} photo(s) are attached as images 1-${images.length}; each capture says which image is its photo.` : ""}
 
 ${records.join("\n\n")}
-
+${visits.length ? `
+The photos group into these visits. In work_completed, write one "- " entry per visit, in order:
+${visitText}
+` : ""}
 Each section should be short plain sentences or "- " bullet lines. Use "None recorded." for a section with nothing in the captures.
 Weather: only if the captures mention or clearly show it; otherwise "Not recorded."`,
       schema: {

@@ -23,7 +23,7 @@ export type AutomationEntry={
 
 /** Tables an undo step may touch. Row level security on each one still decides what the person pressing Undo may do. */
 export const UNDO_TABLES=new Set([
- 'project_events','change_orders','daily_logs','extraction_candidates','people','companies','relationships','evidence_links',
+ 'project_events','change_orders','daily_logs','extraction_candidates','people','companies','relationships','evidence_links','field_submissions',
 ]);
 /** Database functions an undo step may call. Each checks access itself. (Unmerge arrives with Phase 5.) */
 export const UNDO_FUNCTIONS=new Set<string>([]);
@@ -75,6 +75,7 @@ const LABELS:Record<string,string>={
  'people.insert':'Contact added','people.update':'Contact updated','people.delete':'Contact removed',
  'companies.insert':'Company added','companies.update':'Company updated','companies.delete':'Company removed',
  'relationships.insert':'Records connected','relationships.update':'Connection updated','relationships.delete':'Connection removed',
+ 'field_submissions.insert':'Capture added','field_submissions.update':'Capture filed','field_submissions.delete':'Capture removed',
  'evidence_links.insert':'Document linked','evidence_links.update':'Document link updated','evidence_links.delete':'Document link removed',
 };
 export function automationLabel(kind:string){return LABELS[kind]||'Automatic change';}

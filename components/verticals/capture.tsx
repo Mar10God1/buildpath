@@ -6,6 +6,7 @@ import { aiContext, callAi, evidenceFromCapture, type AiMeta } from "@/lib/verti
 import type { CaptureItem } from "@/lib/verticals/ai/tasks";
 import { nowLocal, uid } from "@/lib/verticals/core/evidence";
 import { points, rooms } from "@/lib/verticals/restore/drying";
+import { readPhotoFacts } from "@/lib/core/photo-metadata";
 import { EvidenceBadges, Photo, readPhoto } from "./ui";
 
 /**
@@ -33,12 +34,16 @@ export function Capture({ projectId, onDraftRequest }: { projectId: string; onDr
 
   async function addPhotos(files: FileList | null) {
     if (!files) return;
-    const list = await Promise.all([...files].slice(0, 6).map(async (f) => ({
+    const list = await Promise.all([...files].slice(0, 6).map(async (f) => {
+      // Read the photo's own time before readPhoto re-encodes it and drops it. Its GPS is left out: these records are shown to shared viewers.
+      const facts = await readPhotoFacts(f);
+      return {
       id: uid("ph"), projectId, kind: "photo" as const, lane: cfg.lanes[0].key, title: f.name.replace(/\.[^.]+$/, ""),
-      // The file's modified time is the best date we have in the browser; mark it approximate.
-      at: nowLocal(new Date(f.lastModified)), dateKind: "approximate" as const, source: "photo_metadata" as const, authorId: me?.id, links: [],
+      // Without a camera time, the file's modified time is the best date we have; mark it approximate.
+      at: facts.local_time ?? nowLocal(new Date(f.lastModified)), dateKind: facts.local_time ? ("exact" as const) : ("approximate" as const), source: "photo_metadata" as const, authorId: me?.id, links: [],
       status: "candidate" as const, category: cfg.categories[0].key, data: { src: await readPhoto(f) },
-    })));
+      };
+    }));
     addEvidence(list);
   }
 
