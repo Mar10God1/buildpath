@@ -48,8 +48,11 @@ export async function claudeStructured<T>(opts: {
   maxTokens?: number;
   /** Optional publicly fetchable image URLs (e.g. Supabase signed URLs) for Claude to look at. */
   images?: string[];
+  /** Optional publicly fetchable PDF URLs (e.g. Supabase signed URLs) for Claude to read, pages and text. */
+  documents?: string[];
 }): Promise<T> {
   const content: Anthropic.ContentBlockParam[] = [
+    ...(opts.documents || []).slice(0, 5).map((url) => ({ type: "document" as const, source: { type: "url" as const, url } })),
     ...(opts.images || []).slice(0, 10).map((url) => ({ type: "image" as const, source: { type: "url" as const, url } })),
     { type: "text", text: `${opts.prompt}\n\nRespond with the ${opts.toolName.replace(/_/g, " ")} as JSON: ${opts.toolDescription}` },
   ];
