@@ -71,12 +71,15 @@ function fixture() {
   // The real check that leaves out suggestions someone already undid.
   const load = (file, deps) => { const out = {}; runInNewContext(ts.transpileModule(readFileSync(new URL(file, import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, { exports: out, require: n => deps[n], Set, Error }); return out; };
   const automationServer = load("../lib/core/automation-server.ts", { "./automation": load("../lib/core/automation.ts", {}), "./confidence-scale": {} });
+  // The real AI limits.
+  const limits = load("../lib/ai/limits.ts", { "../core/spending-limits": load("../lib/core/spending-limits.ts", {}) });
   const exports = {};
   const code = ts.transpileModule(readFileSync(new URL("../app/api/conversations/extract/route.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   runInNewContext(code, { exports, Date, Error,
     require: name => name === "next/server" ? { NextResponse: { json: (data, opts) => new Response(JSON.stringify(data), opts) } }
       : name.endsWith("supabase/server") ? { supabaseForRequest: async () => state.authorized ? { supabase: db, user: { id: "user" } } : null }
-      : name.endsWith("ai/claude") ? { aiConfigured: () => true, claudeStructured: async () => { state.calls++; if (state.fail) throw new Error("Temporary model failure"); return { actions: [action] }; } }
+      : name.endsWith("ai/claude") ? { aiConfigured: () => true, claudeStructured: async ({ account }) => { if (state.refuse) throw new limits.AiLimitError(state.refuse, account.feature); state.calls++; if (state.fail) throw new Error("Temporary model failure"); return { actions: [action] }; } }
+      : name.endsWith("ai/limits") ? limits
       : name.endsWith("core/automation-server") ? automationServer
       : name.endsWith("core/automatic-writer") ? automaticWriter
       : name.endsWith("conversation-intelligence") ? { validateConversationActions, CONVERSATION_SYSTEM: "test", MAX_TRANSCRIPT_LENGTH: 24000, conversationSchema: {} }
@@ -107,4 +110,23 @@ test("failed model call retains saved evidence and can be retried", async () => 
   assert.equal((await f.post()).status, 500); assert.equal(f.state.jobs[0].status, "failed");
   assert.equal(f.state.evidence.raw_text, text); f.state.fail = false;
   assert.equal((await f.post()).status, 200); assert.equal(f.state.candidates.length, 1);
+});
+test("over a limit or with AI turned off, the person is told why and can retry", async () => {
+  for (const [reason, status, words] of [["daily", 429, /150 a day/], ["account", 429, /your share/], ["off", 403, /turned off/], ["paused", 503, /paused until the 1st/]]) {
+    const f = fixture(); f.state.refuse = reason;
+    const r = await f.post();
+    assert.equal(r.status, status); assert.match((await r.json()).error, words); assert.equal(f.state.calls, 0);
+    f.state.refuse = null; assert.equal((await f.post()).status, 200);
+  }
+});
+test("an AI call is made only after it is counted, and never when refused", async () => {
+  const load = (file, deps) => { const out = {}; runInNewContext(ts.transpileModule(readFileSync(new URL(file, import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, esModuleInterop: true } }).outputText, { exports: out, require: n => deps[n], process: { env: { ANTHROPIC_API_KEY: "test" } }, Error, Set, console: { error() {} }, JSON, Math, Object, Array }); return out; };
+  const limits = load("../lib/ai/limits.ts", { "../core/spending-limits": load("../lib/core/spending-limits.ts", {}) });
+  let calls = 0;
+  class Anthropic { messages = { create: async () => { calls++; return { stop_reason: "end_turn", content: [{ type: "text", text: "{}" }] }; } }; }
+  const claude = load("../lib/ai/claude.ts", { "@anthropic-ai/sdk": { __esModule: true, default: Anthropic }, "./limits": limits });
+  const ask = reply => claude.claudeStructured({ account: { supabase: { rpc: async () => reply }, feature: "text" }, system: "s", prompt: "p", toolName: "t", toolDescription: "d", schema: { type: "object", properties: {} } });
+  for (const reply of [{ data: { allowed: false, reason: "daily" } }, { data: { allowed: false, reason: "new" } }, { data: null, error: { message: "down" } }, { data: null }]) await assert.rejects(() => ask(reply));
+  assert.equal(calls, 0);
+  await ask({ data: { allowed: true } }); assert.equal(calls, 1);
 });

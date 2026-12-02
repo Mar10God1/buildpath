@@ -20,7 +20,10 @@ export function aiContext(cfg: ProductConfig, project: Project, people: Person[]
 }
 
 export async function callAi<T>(body: Record<string, unknown>): Promise<{ result: T } & AiMeta> {
-  const res = await fetch("/api/verticals/ai", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  // The demos work without an account; a signed-in person's AI use counts against their own limits.
+  let token: string | undefined;
+  try { const { createClient } = await import("@/lib/supabase/client"); token = (await createClient().auth.getSession()).data.session?.access_token; } catch { /* not set up here */ }
+  const res = await fetch("/api/verticals/ai", { method: "POST", headers: { "content-type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) }, body: JSON.stringify(body) });
   const json = await res.json();
   if (!res.ok) throw new Error(json.error || "Request failed");
   return json;
@@ -70,7 +73,7 @@ export function requestFromDraft(cfg: ProductConfig, project: Project, people: P
     sourceEvidenceIds: [...new Set(links)],
     aiModel: meta.model,
     assigneeId,
-    history: [{ at: nowLocal(), status: "draft", by, note: meta.mode === "ai" ? `Drafted by ${meta.model}` : "Drafted by pattern matching (AI not configured)" }],
+    history: [{ at: nowLocal(), status: "draft", by, note: meta.mode === "ai" ? `Drafted by ${meta.model}` : "Drafted by pattern matching (without AI)" }],
   };
 }
 

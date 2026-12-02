@@ -54,7 +54,7 @@ export async function PUT(req: NextRequest) {
 
     const next = new URL("/api/ingestion/upload", req.url), authorization = req.headers.get("authorization")!;
     after(async () => {
-      const result = await processSet(store, setId, { reader: titleBlockReader() });
+      const result = await processSet(store, setId, { reader: titleBlockReader(auth.supabase) });
       if (result.status !== "processing") return;
       if (hop >= MAX_HOPS) return store.patchSet(setId, { status: "failed", error: "This plan set took too long to read. Try again to carry on." }).catch(() => {});
       await fetch(next, {

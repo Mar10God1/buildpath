@@ -67,7 +67,7 @@ export function Capture({ projectId, onDraftRequest }: { projectId: string; onDr
           <button className="btn primary" disabled={busy || text.trim().length < 5} onClick={run}>{busy ? "Reading…" : "Split into records"}</button>
         </div>
         {error && <p className="notice err" style={{ marginTop: 10 }}>{error}</p>}
-        {meta && <p className={`notice${meta.mode === "pattern" ? " warn" : ""}`} style={{ marginTop: 10 }}>{meta.mode === "ai" ? `Read by ${meta.model}.` : "AI isn't configured (no ANTHROPIC_API_KEY), so this used pattern matching. Review each record carefully."} New records wait below until someone confirms them.</p>}
+        {meta && <p className={`notice${meta.mode === "pattern" ? " warn" : ""}`} style={{ marginTop: 10 }}>{meta.mode === "ai" ? `Read by ${meta.model}.` : "This was read without AI, by pattern matching. Review each record carefully."} New records wait below until someone confirms them.</p>}
       </div>
 
       {cfg.key === "restore" && <QuickReading projectId={projectId} />}

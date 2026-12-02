@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { claimAi, type AiAccount } from "./limits";
 
 // Server-only helper for calling Claude. Requires ANTHROPIC_API_KEY in the
 // environment (Vercel → Project → Settings → Environment Variables).
@@ -39,6 +40,8 @@ function strictSchema(node: unknown): unknown {
  * force a tool call. `toolName` and `toolDescription` describe the task to the model.
  */
 export async function claudeStructured<T>(opts: {
+  /** Who the call is counted against. Throws AiLimitError, without calling Claude, when it may not run. */
+  account: AiAccount;
   system: string;
   prompt: string;
   toolName: string;
@@ -56,7 +59,9 @@ export async function claudeStructured<T>(opts: {
     ...(opts.images || []).slice(0, 10).map((url) => ({ type: "image" as const, source: { type: "url" as const, url } })),
     { type: "text", text: `${opts.prompt}\n\nRespond with the ${opts.toolName.replace(/_/g, " ")} as JSON: ${opts.toolDescription}` },
   ];
-  const res = await getClient().messages.create({
+  const claude = getClient();
+  await claimAi(opts.account);
+  const res = await claude.messages.create({
     model: CLAUDE_MODEL,
     max_tokens: Math.max(opts.maxTokens ?? 0, 16000),
     system: opts.system,

@@ -2,6 +2,7 @@
 // Claude is given the single-page PDF itself (by a short-lived signed link), so it sees the drawing as an image and
 // any text the PDF carries.
 import { aiConfigured, claudeStructured } from "../../ai/claude";
+import type { AiAccount } from "../../ai/limits";
 import { DISCIPLINES, TitleBlock, disciplineFromSheetNumber } from "../core/schema";
 
 export type TitleBlockReader = (sheetPdfUrl: string) => Promise<TitleBlock | null>;
@@ -27,11 +28,15 @@ export function normalizeTitleBlock(raw: Raw): TitleBlock | null {
   });
 }
 
-/** The reader to use, or null when AI is not set up (sheets are then kept with their page number as a name). */
-export function titleBlockReader(): TitleBlockReader | null {
+/**
+ * The reader to use, or null when AI is not set up (sheets are then kept with their page number as a name). Each sheet
+ * counts as one document read for the person who started it; past a limit, the sheet keeps its page number and says why.
+ */
+export function titleBlockReader(supabase: AiAccount["supabase"]): TitleBlockReader | null {
   if (!aiConfigured()) return null;
   return async (sheetPdfUrl) => {
     const raw = await claudeStructured<Raw>({
+      account: { supabase, feature: "documents" },
       system: SYSTEM,
       prompt: "Read the title block of this drawing sheet.",
       toolName: "title_block",
