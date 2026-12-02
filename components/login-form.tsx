@@ -1,5 +1,6 @@
 "use client";
 
+import { safeNext } from "@/lib/core/safe-next";
 import { FormEvent, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { BuildPathLogo } from "@/components/buildpath-logo";
@@ -34,7 +35,7 @@ export function LoginForm() {
     }
 
     const next = new URLSearchParams(window.location.search).get("next");
-    window.location.href = next || "/setup";
+    window.location.href = safeNext(next, window.location.origin);
   }
 
   return (
