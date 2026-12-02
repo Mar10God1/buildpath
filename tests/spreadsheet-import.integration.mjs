@@ -62,6 +62,20 @@ assert.deepEqual(await undo(OWNER,r.import),{undone:0,kept:1});assert.ok(await v
 await as(OWNER,()=>q('delete from public.people where id=$1',[person]));
 assert.deepEqual(await undo(OWNER,r.import),{undone:1,kept:0});assert.equal(await val('companies','name',added),undefined);
 
+// A company added by an import that someone has since locked stays, with its lock.
+r=await run(OWNER,null,ORG,[{table:'companies',id:null,set:{name:'LockCo'}}]);
+const lockCo=await one(`select id from public.companies where name='LockCo'`);
+await as(OWNER,()=>q(`insert into public.locked_fields(organization_id,source_table,source_id,field,locked_by) values($1,'companies',$2,'legal_name',$3)`,[ORG,lockCo,OWNER]));
+assert.deepEqual(await undo(OWNER,r.import),{undone:0,kept:1});assert.equal(await one(`select count(*)::int from public.locked_fields where source_id=$1`,[lockCo]),1);
+// Undo holds each record while it compares it.
+assert.match(await one(`select pg_get_functiondef('public.undo_spreadsheet_import(uuid)'::regprocedure)`),/where id=\$1 for update/);
+// Ticking only one of two dates cannot leave the end before the start; other edits to such a row still save.
+const dated=await ins('project_events',{project_id:A,title:'Dated',event_type:'milestone',start_at:'2026-03-01T12:00:00Z',end_at:'2026-03-05T12:00:00Z'});
+const startWas=await val('project_events','start_at',dated);
+await assert.rejects(()=>run(OWNER,A,null,[{table:'project_events',id:dated,set:{start_at:'2026-04-01T12:00:00Z'},was:{start_at:'2026-03-01T12:00:00Z'},confirmed:['start_at']}]),/end date would be before/);
+assert.deepEqual(await val('project_events','start_at',dated),startWas);
+await assert.rejects(()=>run(OWNER,A,null,[{table:'project_events',id:null,set:{title:'R',event_type:'milestone',start_at:'2026-02-03T12:00:00Z',end_at:'2026-02-02T12:00:00Z'}}]),/end date would be before/);
+assert.equal((await run(OWNER,A,null,[{table:'project_events',id:dated,set:{title:'Dated 2'},was:{title:'Dated'},confirmed:['title']}])).changed,1);
 // Locked: the whole import is refused when a ticked value is locked.
 await as(OWNER,()=>q(`insert into public.locked_fields(project_id,source_table,source_id,field,locked_by) values($1,'projects',$1,'contract_value',$2)`,[A,OWNER]));
 await assert.rejects(()=>run(OWNER,A,null,[{table:'projects',id:A,set:{original_budget:9,state:'OK'},was:{original_budget:null,state:null},confirmed:['original_budget','state']}]),/locked/i);
