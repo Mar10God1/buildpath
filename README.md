@@ -41,7 +41,13 @@ Copy `.env.example` and set:
 
 ## Database
 
-`supabase/schema.sql` is the original base schema. Later changes live in `supabase/migrations/`. The earlier migrations were applied directly in Supabase and haven't all been copied into the repo yet.
+`supabase/migrations/` builds the whole database: one baseline file taken from the live database, then newer changes in timestamp order. Never change the schema by hand in the Supabase SQL editor without saving the change as a file in `supabase/migrations/`. The steps are in [docs/database-workflow.md](docs/database-workflow.md) and [supabase/README.md](supabase/README.md).
+
+```bash
+npm run test:db
+```
+
+checks the file layout and loads every migration into a throwaway in-memory database. `supabase/archive/` holds the older SQL the baseline replaced; it is for reference and is never run.
 
 ## Roadmap
 

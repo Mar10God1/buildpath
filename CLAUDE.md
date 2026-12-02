@@ -18,6 +18,10 @@ A change is not done until it is live. Before ending a session:
 - Check open branches and PRs for unfinished work that touches the same files, and finish or close it first.
 - Check for migrations in `supabase/migrations/` that aren't in the live database. Ask the owner before applying them.
 
+## Database changes
+
+`supabase/migrations/` is the only source of the schema: one baseline taken from the live database (`20261202043500_baseline_from_live.sql`, recorded on live as applied and never run there), then newer files. Never change the schema by hand in the Supabase SQL editor without saving the change as a file in `supabase/migrations/`. Run `npm run test:db` and load a new migration into a local throwaway database before it goes anywhere else. Steps: `docs/database-workflow.md`.
+
 ## Permissions
 
 All project data access goes through the role system in `lib/buildpath-permissions.ts` and `private.can_project(project_id, capability)` in the database. New tables get RLS policies built on `can_project`, not on org membership alone, and new sidebar modules get a case in `moduleAllowed` in `components/workspace.tsx`.
