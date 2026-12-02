@@ -8,7 +8,10 @@ alter table public.field_submissions
   add column longitude double precision check (longitude between -180 and 180),
   add column content_hash text check (content_hash ~ '^[0-9a-f]{64}$'),
   add column job_chosen boolean not null default true,
-  add column confidence_scores jsonb;
+  add column confidence_scores jsonb,
+  add column site_project_id uuid,
+  add column site_by uuid;
+comment on column public.field_submissions.site_project_id is 'Set by the database: the job a person picked when this was saved. A job''s location is learned only from these.';
 comment on column public.field_submissions.job_chosen is 'False when nobody picked the job, so the photo''s GPS may file it.';
 create index idx_field_submissions_hash on public.field_submissions (project_id, content_hash) where content_hash is not null;
 create index idx_field_submissions_taken on public.field_submissions (project_id, occurred_at);
@@ -189,6 +192,10 @@ begin
  if (select organization_id from public.projects where id=new.project_id) is distinct from (select organization_id from public.projects where id=old.project_id) then
   raise exception 'A capture can only move between jobs of the same company.';
  end if;
+ -- The link to a document can be edited by a reviewer, so moving one needs the same access as moving it directly.
+ if auth.uid() is not null and not (private.can_project(old.project_id,'upload_documents') and private.can_project(new.project_id,'upload_documents')) then
+  raise exception 'Moving this capture also moves its document, which needs upload access on both jobs.';
+ end if;
  update public.evidence e set project_id=new.project_id
   where e.id=old.evidence_id and e.project_id=old.project_id and e.created_by=old.submitted_by and e.storage_path is not distinct from old.storage_path
   returning e.id into moved;
@@ -201,6 +208,39 @@ begin
 end $$;
 revoke all on function private.move_capture_document() from public, anon, authenticated, service_role;
 create trigger zx_move_capture_document after update of project_id on public.field_submissions for each row execute function private.move_capture_document();
+
+-- What a job's location is learned from. The database stamps it when a person saves a capture on a job they picked;
+-- nobody can set or change the stamp, or the coordinates, afterwards.
+create or replace function private.stamp_capture_site() returns trigger
+language plpgsql security definer set search_path='' as $$
+begin
+ if tg_op='INSERT' then
+  new.site_project_id:=case when new.job_chosen and auth.uid() is not null and private.declared_writer() is null then new.project_id end;
+  new.site_by:=case when new.site_project_id is not null then auth.uid() end;
+ else
+  new.site_project_id:=old.site_project_id; new.site_by:=old.site_by;
+  new.latitude:=old.latitude; new.longitude:=old.longitude;
+ end if;
+ return new;
+end $$;
+revoke all on function private.stamp_capture_site() from public, anon, authenticated, service_role;
+create trigger aad_stamp_capture_site before insert or update on public.field_submissions for each row execute function private.stamp_capture_site();
+
+-- Filing to another job changes who can see a capture, so one person's photos never steer another's. Counted: the
+-- caller's own, and those of a company owner or admin, who already sees every job.
+create or replace function public.job_site_points(p_projects uuid[])
+returns table(project_id uuid, latitude double precision, longitude double precision)
+language sql stable security definer set search_path='' as $$
+ select f.project_id, f.latitude, f.longitude
+ from public.field_submissions f join public.projects p on p.id=f.project_id
+ where f.project_id=any(p_projects) and (select auth.uid()) is not null and private.can_project(f.project_id,'view_field')
+  and f.submission_type not in ('incident','safety','work_injury') and f.site_project_id=f.project_id and f.latitude is not null and f.longitude is not null
+  and (f.site_by=(select auth.uid()) or exists(select 1 from public.organization_members m
+       where m.organization_id=p.organization_id and m.user_id=f.site_by and m.role in ('owner','admin')))
+ order by f.created_at desc limit 1000
+$$;
+revoke all on function public.job_site_points(uuid[]) from public, anon;
+grant execute on function public.job_site_points(uuid[]) to authenticated;
 
 -- Who may undo a filing: whoever may see the job's captures.
 create or replace function private.can_edit_fact(p_project uuid, p_organization uuid, p_table text) returns boolean

@@ -39,4 +39,28 @@ s=await add(false);await as(OWNER,'',()=>q('update public.field_submissions set 
 assert.equal(await one('select project_id from public.evidence where id=$1',[mine]),A);
 // Safety captures stay hidden in the log.
 s=await add(false,'incident');await file(s.id,B);assert.equal(await one('select safety from public.automation_log where record_id=$1',[s.id]),true);
+// Moving a capture never moves a document for someone who could not move the document, even with a forged link.
+const [REV,REV2]=['c5','c6'].map(id);
+await db.exec(`insert into auth.users(id,email) values('${REV}','r@example.invalid'),('${REV2}','r2@example.invalid');
+insert into public.organization_members(organization_id,user_id,role) values('${id('a1')}','${REV}','member'),('${id('a1')}','${REV2}','member');`);
+const grant=(u,p,role,perms)=>db.query(`insert into public.project_access_grants(project_id,user_id,role,permissions) values($1,$2,$3,$4)`,[p,u,role,JSON.stringify(perms)]);
+for(const p of [A,B])await grant(REV,p,'field',{view_field:true,view_documents:true,submit_field:true});
+await grant(REV2,B,'field',{view_field:true,submit_field:true});
+const doc=await as(OWNER,'',()=>one(`insert into public.evidence(project_id,evidence_type,storage_path,created_by) values($1,'photo','secret',$2) returning id`,[A,OWNER]));
+s=await add(true);
+await as(REV,'',()=>q(`update public.field_submissions set evidence_id=$2,submitted_by=$3,storage_path='secret' where id=$1`,[s.id,doc,OWNER]));
+await assert.rejects(()=>as(REV,'',()=>q('update public.field_submissions set project_id=$2 where id=$1',[s.id,B])),/upload access/);
+assert.equal(await one('select project_id from public.evidence where id=$1',[doc]),A);
+// Planted locations never steer someone else's photos, and the stamp cannot be forged.
+const spot=(who,p,lat)=>as(who,'',()=>one(`insert into public.field_submissions(project_id,submitted_by,submission_type,latitude,longitude,job_chosen,site_project_id,site_by) values($1,$2,'progress',$3,-97,true,$1,$4) returning id`,[p,who,lat,OWNER]));
+for(let i=0;i<3;i++)await spot(REV2,B,30);
+const points=who=>as(who,'',()=>q('select * from public.job_site_points($1)',[[A,B]]));
+assert.deepEqual(await points(OWNER),[],'another person\'s captures teach nothing');
+assert.equal((await points(REV2)).length,3,'their own do');
+const own=await spot(OWNER,B,31);
+assert.equal((await points(OWNER)).length,1);assert.equal((await points(REV)).length,1,'an owner\'s count for everyone');
+await as(REV2,'',()=>q(`update public.field_submissions set latitude=5,site_by=$2 where id=$1`,[own,REV2]));
+assert.equal((await get(own)).latitude,31);assert.equal((await get(own)).site_by,OWNER);
+await as(OWNER,'',()=>q('update public.field_submissions set project_id=$2 where id=$1',[own,A]));
+assert.equal((await points(OWNER)).length,0,'a moved capture teaches nothing');
 console.log('field captures in the database: ok');

@@ -14,14 +14,15 @@ export async function fileDetails(file:File):Promise<FileDetails>{
  const offset=facts.local_time?-new Date(facts.local_time).getTimezoneOffset():null;
  return {hash:await photoFingerprint(file),taken_at:takenAt(facts,offset),location:facts.location};
 }
-/** A capture on any job this person can see that holds exactly this file. */
-export async function existingCopy(s:Db,hash:string):Promise<string|null>{
- const {data}=await s.from("field_submissions").select("id").eq("content_hash",hash).limit(1);
+/** A capture on these jobs, visible to this person, that holds exactly this file. */
+export async function existingCopy(s:Db,hash:string,projectIds:string[]):Promise<string|null>{
+ const {data}=await s.from("field_submissions").select("id").eq("content_hash",hash).in("project_id",projectIds).limit(1);
  return data?.[0]?.id??null;
 }
-/** Where each job is, learned only from photos a person put there. */
+/** Where each job is, learned only from photos this person, or a company owner or admin, put there. */
 export async function jobSites(s:Db,projectIds:string[]):Promise<JobSite[]>{
- const {data}=await s.from("field_submissions").select("project_id,latitude,longitude").in("project_id",projectIds).eq("job_chosen",true).not("latitude","is",null).order("created_at",{ascending:false}).limit(1000);
+ if(!projectIds.length)return [];
+ const {data}=await s.rpc("job_site_points",{p_projects:projectIds});
  const by=new Map<string,LatLng[]>();
  for(const r of (data||[]) as {project_id:string;latitude:unknown;longitude:unknown}[]){
   const l=validLocation({latitude:Number(r.latitude),longitude:Number(r.longitude)});

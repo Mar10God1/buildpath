@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import { existingCopy, fileCapture, fileDetails, jobSites } from "@/lib/core/capture-upload";
 import { BuildPathLogo } from "@/components/buildpath-logo";
 
-type Project={id:string;name:string;city:string|null;state:string|null};
+type Project={id:string;organization_id:string;name:string;city:string|null;state:string|null};
 type Capture={id:string;submission_type:string;title:string|null;notes:string|null;media_type:string|null;amount:number|null;vendor_name:string|null;processing_status:string;created_at:string};
 
 const types=[
@@ -46,7 +46,7 @@ export default function FieldCapturePage(){
   const s=createClient();const auth=await s.auth.getUser();
   if(!auth.data.user){window.location.href="/login?next="+encodeURIComponent(window.location.pathname+window.location.search);return}
   const wanted=new URLSearchParams(window.location.search).get("project");
-  const pr=await s.from("projects").select("id,name,city,state").order("created_at",{ascending:false});
+  const pr=await s.from("projects").select("id,organization_id,name,city,state").order("created_at",{ascending:false});
   const list=(pr.data||[]) as Project[];setJobs(list);const p=list.find(x=>x.id===wanted)||list[0];
   if(!p){window.location.href="/setup";return}setProject(p);
   const permission=await s.rpc("project_permission_summary",{target_project:p.id});
@@ -99,7 +99,9 @@ export default function FieldCapturePage(){
 
  async function saveOne(s:ReturnType<typeof createClient>,userId:string,target:Project,file:File|null,location:{latitude:number;longitude:number;accuracy:number}|null,sites:Awaited<ReturnType<typeof jobSites>>,token:string|undefined){
   const details=file?await fileDetails(file):null;
-  if(details&&await existingCopy(s,details.hash))return {copy:true,moved:false,found:0};
+  // Same file, nothing new said about it. A picked job is only compared with itself.
+  const nearby=picked?[target.id]:jobs.filter(j=>j.organization_id===target.organization_id).map(j=>j.id);
+  if(details&&!notes.trim()&&!title.trim()&&!amount.trim()&&!vendor.trim()&&await existingCopy(s,details.hash,nearby))return {copy:true,moved:false,found:0};
   const place=details?.location||location;
   let storagePath:string|null=null;
   if(file){
@@ -141,7 +143,7 @@ export default function FieldCapturePage(){
   if(!user){window.location.href="/login";return}
   const location=shareLocation?await currentLocation():null;
   const token=(await s.auth.getSession()).data.session?.access_token;
-  const sites=files.length&&!picked?await jobSites(s,jobs.map(j=>j.id)):[];
+  const sites=files.length&&!picked?await jobSites(s,jobs.filter(j=>j.organization_id===target.organization_id).map(j=>j.id)):[];
   let saved=0,copies=0,moved=0,found=0,waiting=0;const failed:File[]=[];let problem="";
   for(const f of files.length?files:[null]){
    if(files.length>1)setMsg("Saving "+(saved+copies+failed.length+1)+" of "+files.length+"…");
