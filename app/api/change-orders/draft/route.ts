@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseForRequest } from "@/lib/supabase/server";
 import { BUILDER_SYSTEM, CLAUDE_MODEL, aiConfigured, claudeStructured } from "@/lib/ai/claude";
+import { aiErrorStatus } from "@/lib/ai/limits";
 import { asAutomaticWriter } from "@/lib/core/automatic-writer";
 
 export const runtime = "nodejs";
@@ -36,6 +37,7 @@ export async function POST(req: NextRequest) {
     if (project.error) throw project.error;
 
     const draft = await claudeStructured<CODraft>({
+      account: { supabase, feature: "text" },
       system: BUILDER_SYSTEM,
       toolName: "draft_change_order",
       toolDescription: "Record a draft change order for the builder to review.",
@@ -116,6 +118,6 @@ Rules:
     if (saved.error) throw saved.error;
     return NextResponse.json({ changeOrder: saved.data, missingInfo: draft.missing_info || [] });
   } catch (error: any) {
-    return NextResponse.json({ error: error?.message || "Could not draft the change order" }, { status: 500 });
+    return NextResponse.json({ error: error?.message || "Could not draft the change order" }, { status: aiErrorStatus(error) });
   }
 }

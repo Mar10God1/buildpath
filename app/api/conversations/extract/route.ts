@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { supabaseForRequest } from "@/lib/supabase/server";
 import { aiConfigured, claudeStructured } from "@/lib/ai/claude";
 import { CONVERSATION_SYSTEM, MAX_TRANSCRIPT_LENGTH, conversationSchema, validateConversationActions } from "@/lib/conversation-intelligence";
+import { aiErrorStatus } from "@/lib/ai/limits";
 import { asAutomaticWriter } from "@/lib/core/automatic-writer";
 import { withoutRejected } from "@/lib/core/automation-server";
 
@@ -47,7 +48,7 @@ export async function POST(req: NextRequest) {
     if (claim.error?.code === "23505" || (!claim.error && !claim.data)) return NextResponse.json({ error: "This conversation is already being processed." }, { status: 409 });
     if (claim.error) throw claim.error;
     jobId = id;
-    const output = await claudeStructured<unknown>({ system: CONVERSATION_SYSTEM, prompt: `Conversation transcript:\n<transcript>\n${text}\n</transcript>`,
+    const output = await claudeStructured<unknown>({ account: { supabase, feature: "text" }, system: CONVERSATION_SYSTEM, prompt: `Conversation transcript:\n<transcript>\n${text}\n</transcript>`,
       toolName: "extract_conversation_drafts", toolDescription: "Propose evidence-backed information for automation review.", schema: conversationSchema, maxTokens: 5000 });
     const actions = validateConversationActions(output, text);
     // Suggestions someone already undid on this job are not made again.
@@ -67,6 +68,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ jobId: id, candidateCount: drafts.length });
   } catch (error) {
     if (jobId) await supabase.from("ingestion_jobs").update({ status: "failed" }).eq("id", jobId);
-    return NextResponse.json({ error: error instanceof Error ? error.message : "Extraction failed. Your saved transcript is available for retry." }, { status: 500 });
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Extraction failed. Your saved transcript is available for retry." }, { status: aiErrorStatus(error) });
   }
 }

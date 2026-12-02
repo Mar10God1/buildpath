@@ -346,7 +346,7 @@ Update the checklist below in this file as phases finish.
 - [x] Phase 3. Automatic changes made safe (Dec 2 2026; the database writes the log itself; photo previews not ported)
 - [x] Phase 4. Field captures filed automatically
 - [x] Phase 5. Duplicates merged automatically
-- [ ] Phase 6. AI caps and nightly jobs
+- [x] Phase 6. AI caps and nightly jobs
 - [ ] Phase 7. Data in
 - [ ] Phase 8. Outsiders on the job
 - [ ] Phase 9. Demo and billing

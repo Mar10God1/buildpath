@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { supabaseForRequest } from "@/lib/supabase/server";
 import { BUILDER_SYSTEM, CLAUDE_MODEL, aiConfigured, claudeStructured } from "@/lib/ai/claude";
+import { aiErrorStatus } from "@/lib/ai/limits";
 import { asAutomaticWriter } from "@/lib/core/automatic-writer";
 import { photoMoments } from "@/lib/core/photo-moments";
 import { validLocation } from "@/lib/core/photo-metadata";
@@ -99,6 +100,7 @@ export async function POST(req: NextRequest) {
 
     const p = project.data;
     const draft = await claudeStructured<LogDraft>({
+      account: { supabase, feature: images.length ? "vision" : "text" },
       system: BUILDER_SYSTEM,
       toolName: "write_daily_log",
       toolDescription: "Record the daily log for this job and day.",
@@ -149,6 +151,6 @@ Weather: only if the captures mention or clearly show it; otherwise "Not recorde
     if (saved.error) throw saved.error;
     return NextResponse.json({ log: saved.data, captureCount: rows.length, photoCount: images.length });
   } catch (error: any) {
-    return NextResponse.json({ error: error?.message || "Could not write the daily log" }, { status: 500 });
+    return NextResponse.json({ error: error?.message || "Could not write the daily log" }, { status: aiErrorStatus(error) });
   }
 }

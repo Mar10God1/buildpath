@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { PDFParse } from "pdf-parse";
 import { BUILDER_SYSTEM, CLAUDE_MODEL, aiConfigured, claudeStructured } from "@/lib/ai/claude";
 import { asAutomaticWriter } from "@/lib/core/automatic-writer";
@@ -63,8 +63,9 @@ const REQUIREMENT_KEYS=["insurance","prevailing_wage","certified_payroll","bondi
 const REQUIREMENT_LABELS:Record<string,string>={insurance:"Insurance / COI",prevailing_wage:"Prevailing wage",certified_payroll:"Certified payroll",bonding:"Bonding",dbe_wbe:"DBE / WBE requirements",permits:"Permits / inspections",infection_control:"Infection control",safety_program:"Safety program",commissioning:"Commissioning",public_reporting:"Public reporting",submittals:"Submittal tracking",rfi_tracking:"RFI tracking"};
 
 /** Claude reads the document and returns review candidates in the same shape as the regex extractor. */
-async function aiCandidates(text:string,fileName:string){
+async function aiCandidates(supabase:SupabaseClient,text:string,fileName:string){
   const x=await claudeStructured<AIExtraction>({
+    account:{supabase,feature:"documents"},
     system:BUILDER_SYSTEM,
     toolName:"record_document_facts",
     toolDescription:"Record the useful facts found in a construction job document.",
@@ -96,22 +97,48 @@ async function aiCandidates(text:string,fileName:string){
   return {found:out.slice(0,60),documentType:x.document_type};
 }
 
+/**
+ * POST { projectId, storagePath, fileName, mimeType } reads a new upload.
+ * POST { jobId } finishes one whose reading was cut off.
+ */
 export async function POST(req:NextRequest){
+  let unfinished:(()=>Promise<unknown>)|null=null;
   try{
     const token=req.headers.get("authorization")?.replace(/^Bearer\s+/i,"");
     if(!token) return NextResponse.json({error:"Unauthorized"},{status:401});
     const body=await req.json();
-    const {projectId,storagePath,fileName,mimeType}=body;
-    if(!projectId||!storagePath||!fileName) return NextResponse.json({error:"Missing file metadata"},{status:400});
+    let {projectId,storagePath,fileName,mimeType}=body;
+    if(!body.jobId&&(!projectId||!storagePath||!fileName)) return NextResponse.json({error:"Missing file metadata"},{status:400});
     const supabase=createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!,process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,{global:{headers:{Authorization:"Bearer "+token}}});
     const user=await supabase.auth.getUser(token);
     if(!user.data.user) return NextResponse.json({error:"Unauthorized"},{status:401});
 
-    const evidenceType=inferType(fileName);
-    const ev=await supabase.from("evidence").insert({project_id:projectId,evidence_type:evidenceType,title:fileName,source_system:"file_upload",storage_path:storagePath,created_by:user.data.user.id}).select("id").single();
-    if(ev.error) throw ev.error;
-    const job=await supabase.from("ingestion_jobs").insert({project_id:projectId,evidence_id:ev.data.id,storage_path:storagePath,file_name:fileName,mime_type:mimeType||null,status:"processing",created_by:user.data.user.id}).select("id").single();
-    if(job.error) throw job.error;
+    let ev:{data:{id:string}},job:{data:{id:string}},tries=0;
+    if(body.jobId){
+      const row=await supabase.from("ingestion_jobs").select("id,project_id,evidence_id,storage_path,file_name,mime_type,status,extracted_metadata").eq("id",String(body.jobId)).maybeSingle();
+      const j=row.data;
+      if(row.error||!j||!j.evidence_id)return NextResponse.json({error:"That document is unavailable."},{status:404});
+      if(j.status!=="queued"||!j.storage_path.startsWith(j.project_id+"/"))return NextResponse.json({error:"That document is not waiting to be read."},{status:409});
+      // Only one request gets it.
+      const claim=await supabase.from("ingestion_jobs").update({status:"processing",created_at:new Date().toISOString()}).eq("id",j.id).eq("status","queued").select("id").maybeSingle();
+      if(claim.error||!claim.data)return NextResponse.json({error:"That document is already being read."},{status:409});
+      // Everything was found last time and only the last step was missed.
+      const have=await supabase.from("extraction_candidates").select("id",{count:"exact",head:true}).eq("job_id",j.id);
+      if(have.error)throw have.error;
+      if(have.count){
+        await supabase.from("ingestion_jobs").update({status:"needs_review",completed_at:new Date().toISOString()}).eq("id",j.id);
+        return NextResponse.json({jobId:j.id,evidenceId:j.evidence_id,status:"needs_review",candidateCount:have.count});
+      }
+      ({project_id:projectId,storage_path:storagePath,file_name:fileName,mime_type:mimeType}=j);
+      ev={data:{id:j.evidence_id}};job={data:{id:j.id}};tries=Number(j.extracted_metadata?.tries)||0;
+    }else{
+      const e=await supabase.from("evidence").insert({project_id:projectId,evidence_type:inferType(fileName),title:fileName,source_system:"file_upload",storage_path:storagePath,created_by:user.data.user.id}).select("id").single();
+      if(e.error) throw e.error;
+      const n=await supabase.from("ingestion_jobs").insert({project_id:projectId,evidence_id:e.data.id,storage_path:storagePath,file_name:fileName,mime_type:mimeType||null,status:"processing",created_by:user.data.user.id}).select("id").single();
+      if(n.error) throw n.error;
+      ev={data:e.data};job={data:n.data};
+    }
+    unfinished=async()=>supabase.from("ingestion_jobs").update({status:tries>=2?"failed":"queued",extracted_metadata:{tries:tries+1}}).eq("id",job.data.id).eq("status","processing");
 
     const download=await supabase.storage.from("project-evidence").download(storagePath);
     if(download.error) throw download.error;
@@ -133,7 +160,7 @@ export async function POST(req:NextRequest){
     let found:any[]=[];let method="pattern";let aiError:string|null=null;
     if(aiConfigured()&&text.trim()){
       try{
-        const ai=await aiCandidates(text,fileName);
+        const ai=await aiCandidates(supabase,text,fileName);
         found=ai.found;method="claude";
         if(ai.documentType&&ai.documentType!=="document")await supabase.from("evidence").update({evidence_type:ai.documentType}).eq("id",ev.data.id);
       }catch(e:any){aiError=e?.message||"AI extraction failed";}
@@ -147,8 +174,10 @@ export async function POST(req:NextRequest){
     }
     await supabase.from("evidence").update({raw_text:text.slice(0,100000),metadata:{extraction:method,candidate_count:found.length,...(aiError?{ai_error:aiError}:{})}}).eq("id",ev.data.id);
     await supabase.from("ingestion_jobs").update({status:found.length?"needs_review":"complete",extracted_text:text.slice(0,100000),extracted_metadata:{characters:text.length,candidate_count:found.length,method,...(aiError?{ai_error:aiError}:{})},completed_at:new Date().toISOString()}).eq("id",job.data.id);
-    return NextResponse.json({jobId:job.data.id,evidenceId:ev.data.id,status:found.length?"needs_review":"complete",candidateCount:found.length});
+    return NextResponse.json({jobId:job.data.id,evidenceId:ev.data.id,status:found.length?"needs_review":"complete",candidateCount:found.length,note:aiError?"Read without AI: "+aiError:undefined});
   }catch(error:any){
+    // Back in line, up to three tries, so a reading that was cut off is finished later.
+    if(unfinished)await unfinished().catch(()=>undefined);
     return NextResponse.json({error:error?.message||"Extraction failed"},{status:500});
   }
 }

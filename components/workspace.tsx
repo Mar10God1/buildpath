@@ -8,6 +8,7 @@ import { BuildPathLogo } from "@/components/buildpath-logo";
 import { ConversationIntelligence } from "@/components/conversation-intelligence";
 import { Communications } from "@/components/communications";
 import { Changes } from "@/components/core/changes";
+import { AiHelp, WhatChanged, useJobUpkeep } from "@/components/core/job-upkeep";
 import { AdaptiveSettings } from "@/components/adaptive-settings";
 import { getProjectVisual } from "@/lib/project-visuals";
 import { ProjectScheduleTimeline, categoryForEvent, type EventCategory } from "@/components/project-schedule-timeline";
@@ -94,6 +95,7 @@ export function Workspace(){
 
  // Reloads the timeline without leaving the section that is open.
  async function refreshEvents(){if(!project)return;const r=await createClient().from("project_events").select("id,event_type,title,description,start_at,end_at,date_precision,status,cost_impact,schedule_impact_days").eq("project_id",project.id).order("start_at",{ascending:true});if(!r.error)setEvents((r.data||[]) as EventRow[])}
+ useJobUpkeep(project?.id,project?.organization_id,access.upload_documents,refreshEvents);
  async function logout(){await createClient().auth.signOut();window.location.href="/login"}
  if(loading&&!project)return <main className="setup-shell"><section className="setup-card"><p>Loading your job…</p></section></main>;
  if(!project)return null;
@@ -125,7 +127,7 @@ export function Workspace(){
    <div className="global-topbar"><div className="global-search">⌕ <span>Search jobs, documents, subs, or ask anything...</span></div><div className="global-user"><span className="notify-dot">●</span><span className="user-avatar">MG</span><span><strong>BuildPath</strong><small>Project workspace</small></span></div></div>
    <header className="topbar" style={{backgroundImage:"linear-gradient(90deg,rgba(10,11,12,.88),rgba(10,11,12,.54) 55%,rgba(10,11,12,.35)),url("+JSON.stringify(heroImage||visual.image)+")"}}><div><p className="eyebrow">{visual.eyebrow}</p><h1>{visual.headline}</h1><p>{visual.subhead}</p></div></header><section className="project-ribbon"><div><small>Job</small><strong>{project.name}</strong></div><div className="project-ribbon-meta"><span>{location||"Location not set"}</span><span>{project.project_type||"Project"}</span><span>{money(project.original_budget)}</span></div><button onClick={()=>setSection("Project Data")}>Job details →</button></section>
    {error&&<div className="form-message">{error}</div>}
-   {section==="Overview"&&<Overview project={project} companies={companies} people={people} evidence={evidence} events={events} vendors={vendors} visibleModules={adaptiveModules.filter(m=>m.visibility==="visible"&&moduleAllowed(m.key,access))} go={setSection}/>}
+   {section==="Overview"&&<><WhatChanged key={project.id}/><Overview project={project} companies={companies} people={people} evidence={evidence} events={events} vendors={vendors} visibleModules={adaptiveModules.filter(m=>m.visibility==="visible"&&moduleAllowed(m.key,access))} go={setSection}/><AiHelp/></>}
    {section==="Calls & Texts"&&access.view_documents&&<Communications key={project.id} projectId={project.id}/>}
    {section==="Timeline"&&access.view_timeline&&<Timeline project={project} events={events} canEdit={access.edit_timeline} refresh={()=>load(project)}/>}
    {section==="Ask BuildPath"&&access.view_timeline&&<Ask project={project} companies={companies} evidence={evidence} events={events}/>}

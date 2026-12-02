@@ -50,10 +50,10 @@ export default function UploadExtractPage(){
   const token=session.data.session?.access_token;
   if(!token){setMsg("Your session expired.");setUploading(false);return}
   const response=await fetch("/api/extract",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+token},body:JSON.stringify({projectId:project.id,storagePath:path,fileName:file.name,mimeType:file.type})});
-  const body=await response.json() as {error?:string;candidateCount?:number};
+  const body=await response.json() as {error?:string;candidateCount?:number;note?:string};
   setUploading(false);
   if(!response.ok){setMsg(body.error||"Extraction failed");return}
-  setMsg("Upload complete. BuildPath found "+String(body.candidateCount||0)+" proposed facts for review.");
+  setMsg("Upload complete. BuildPath found "+String(body.candidateCount||0)+" proposed facts for review."+(body.note?" "+body.note:""));
   e.target.value="";
   await load();
  }
