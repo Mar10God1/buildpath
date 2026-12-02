@@ -4,6 +4,7 @@ import { PDFParse } from "pdf-parse";
 import { BUILDER_SYSTEM, CLAUDE_MODEL, aiConfigured, claudeStructured } from "@/lib/ai/claude";
 import { asAutomaticWriter } from "@/lib/core/automatic-writer";
 import { withoutRejected } from "@/lib/core/automation-server";
+import { excerptAround, factSource, type DocPage } from "@/lib/core/fact-source";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -53,10 +54,10 @@ function candidates(text:string,fileName:string){
 
 type AIExtraction={
   document_type:string; summary:string;
-  dates:{date:string;what:string}[];
-  amounts:{amount:number;what:string}[];
+  dates:{date:string;what:string;quote:string}[];
+  amounts:{amount:number;what:string;quote:string}[];
   people:{name:string|null;email:string|null;company:string|null;role:string|null}[];
-  change_requests:{title:string;detail:string;amount:number|null}[];
+  change_requests:{title:string;detail:string;amount:number|null;quote:string}[];
   requirements:string[];
 };
 const REQUIREMENT_KEYS=["insurance","prevailing_wage","certified_payroll","bonding","dbe_wbe","permits","infection_control","safety_program","commissioning","public_reporting","submittals","rfi_tracking"];
@@ -70,15 +71,15 @@ async function aiCandidates(supabase:SupabaseClient,text:string,fileName:string)
     toolName:"record_document_facts",
     toolDescription:"Record the useful facts found in a construction job document.",
     maxTokens:3000,
-    prompt:`File name: ${fileName}\n\nDocument text:\n"""\n${text.slice(0,60000)}\n"""\n\nPull out the facts a small builder would want on the job record. Dates as YYYY-MM-DD. Only include what the document actually says.`,
+    prompt:`File name: ${fileName}\n\nDocument text:\n"""\n${text.slice(0,60000)}\n"""\n\nPull out the facts a small builder would want on the job record. Dates as YYYY-MM-DD. Only include what the document actually says. For each date, amount and change, quote the few words it comes from exactly as written.`,
     schema:{
       properties:{
         document_type:{type:"string",enum:["change_order","invoice","estimate","contract","schedule","email","meeting_note","permit","inspection","rfi","selection","warranty","document"]},
         summary:{type:"string",description:"2-3 sentence plain summary"},
-        dates:{type:"array",items:{type:"object",properties:{date:{type:"string"},what:{type:"string"}},required:["date","what"]}},
-        amounts:{type:"array",items:{type:"object",properties:{amount:{type:"number"},what:{type:"string"}},required:["amount","what"]}},
+        dates:{type:"array",items:{type:"object",properties:{date:{type:"string"},what:{type:"string"},quote:{type:"string"}},required:["date","what","quote"]}},
+        amounts:{type:"array",items:{type:"object",properties:{amount:{type:"number"},what:{type:"string"},quote:{type:"string"}},required:["amount","what","quote"]}},
         people:{type:"array",items:{type:"object",properties:{name:{type:["string","null"]},email:{type:["string","null"]},company:{type:["string","null"]},role:{type:["string","null"]}},required:["name","email","company","role"]}},
-        change_requests:{type:"array",description:"Requested or agreed changes to scope or price",items:{type:"object",properties:{title:{type:"string"},detail:{type:"string"},amount:{type:["number","null"]}},required:["title","detail","amount"]}},
+        change_requests:{type:"array",description:"Requested or agreed changes to scope or price",items:{type:"object",properties:{title:{type:"string"},detail:{type:"string"},amount:{type:["number","null"]},quote:{type:"string"}},required:["title","detail","amount","quote"]}},
         requirements:{type:"array",items:{type:"string",enum:REQUIREMENT_KEYS}}
       },
       required:["document_type","summary","dates","amounts","people","change_requests","requirements"]
@@ -87,12 +88,12 @@ async function aiCandidates(supabase:SupabaseClient,text:string,fileName:string)
   const title=fileName.replace(/\.[^.]+$/,"").replace(/[_-]+/g," ");
   const out:any[]=[{candidate_type:"document_fact",candidate_key:"document_summary",proposed_value:{title,document_type:x.document_type,summary:x.summary,ai_model:CLAUDE_MODEL},confidence:.92}];
   (x.dates||[]).slice(0,12).forEach(d=>{
-    out.push({candidate_type:"date",candidate_key:d.date,proposed_value:{date:d.date,what:d.what,source:fileName},confidence:.9});
-    out.push({candidate_type:"event",candidate_key:(d.what||title).toLowerCase().slice(0,120),proposed_value:{title:d.what||title,description:x.summary,event_type:x.document_type,date:d.date},confidence:.75});
+    out.push({candidate_type:"date",candidate_key:d.date,proposed_value:{date:d.date,what:d.what,source:fileName},confidence:.9,quote:d.quote});
+    out.push({candidate_type:"event",candidate_key:(d.what||title).toLowerCase().slice(0,120),proposed_value:{title:d.what||title,description:x.summary,event_type:x.document_type,date:d.date},confidence:.75,quote:d.quote});
   });
-  (x.amounts||[]).slice(0,12).forEach(a=>out.push({candidate_type:"cost",candidate_key:String(a.amount),proposed_value:{amount:a.amount,amount_text:"$"+a.amount.toLocaleString("en-US"),what:a.what,source:fileName},confidence:.85}));
+  (x.amounts||[]).slice(0,12).forEach(a=>out.push({candidate_type:"cost",candidate_key:String(a.amount),proposed_value:{amount:a.amount,amount_text:"$"+a.amount.toLocaleString("en-US"),what:a.what,source:fileName},confidence:.85,quote:a.quote}));
   (x.people||[]).slice(0,12).forEach(p=>out.push({candidate_type:"person",candidate_key:(p.email||p.name||"unknown").toLowerCase(),proposed_value:{...p,source:fileName},confidence:.82}));
-  (x.change_requests||[]).slice(0,8).forEach(c=>out.push({candidate_type:"change_request",candidate_key:c.title.toLowerCase().slice(0,120),proposed_value:{...c,source:fileName},confidence:.8}));
+  (x.change_requests||[]).slice(0,8).forEach(c=>out.push({candidate_type:"change_request",candidate_key:c.title.toLowerCase().slice(0,120),proposed_value:{title:c.title,detail:c.detail,amount:c.amount,source:fileName},confidence:.8,quote:c.quote}));
   (x.requirements||[]).filter(k=>REQUIREMENT_KEYS.includes(k)).forEach(k=>out.push({candidate_type:"requirement",candidate_key:k,proposed_value:{requirement_key:k,label:REQUIREMENT_LABELS[k],source:fileName},confidence:.85}));
   return {found:out.slice(0,60),documentType:x.document_type};
 }
@@ -146,12 +147,12 @@ export async function POST(req:NextRequest){
     const download=await supabase.storage.from("project-evidence").download(storagePath);
     if(download.error) throw download.error;
     const blob=download.data;
-    let text="";
+    let text="";let pages:DocPage[]=[],paged=false;
     const mime=mimeType||blob.type||"";
     if(mime==="application/pdf"||fileName.toLowerCase().endsWith(".pdf")){
       const parser=new PDFParse({data:new Uint8Array(await blob.arrayBuffer())});
       const result=await parser.getText();
-      text=result.text||"";
+      text=result.text||"";pages=result.pages||[];paged=true;
       await parser.destroy();
     }else if(mime.startsWith("text/")||/\.(txt|csv|json|eml)$/i.test(fileName)){
       text=await blob.text();
@@ -160,6 +161,7 @@ export async function POST(req:NextRequest){
       return NextResponse.json({jobId:job.data.id,evidenceId:ev.data.id,status:"needs_review",candidateCount:0});
     }
 
+    if(!pages.length&&text)pages=[{num:1,text}];
     let found:any[]=[];let method="pattern";let aiError:string|null=null;
     if(aiConfigured()&&text.trim()){
       try{
@@ -171,7 +173,7 @@ export async function POST(req:NextRequest){
     if(method==="pattern")found=candidates(text,fileName);
     found=await withoutRejected(supabase,projectId,"extraction_candidates",found);
     if(found.length){
-      const rows=found.map(c=>({...c,job_id:job.data.id,project_id:projectId}));
+      const rows=found.map(({quote,...c})=>({...c,...factSource(quote??(method==="pattern"&&["date","cost"].includes(c.candidate_type)?excerptAround(c.candidate_key,pages):""),pages,paged),job_id:job.data.id,project_id:projectId}));
       const ins=await asAutomaticWriter(supabase,"ai_draft").from("extraction_candidates").insert(rows);
       if(ins.error) throw ins.error;
     }
