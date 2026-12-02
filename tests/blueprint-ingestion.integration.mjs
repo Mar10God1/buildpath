@@ -52,4 +52,11 @@ await put(OWNER,`${A}/${SET}/source.pdf`);await assert.rejects(()=>put(VIEWER,`$
 await assert.rejects(()=>put(OTHER,`${A}/${SET}/sheets/0001.pdf`),/row-level security/);await assert.rejects(()=>put(OWNER,`${C}/x/source.pdf`),/row-level security/);
 const see=who=>as(who,()=>q(`select name from storage.objects where bucket_id='project-plans'`));
 assert.equal((await see(OWNER)).length,1);assert.equal((await see(VIEWER)).length,0);assert.equal((await see(OTHER)).length,0);
+// Removing files: only people who may upload documents to that job.
+const drop=who=>as(who,()=>q(`delete from storage.objects where bucket_id='project-plans' returning name`));
+assert.equal((await drop(VIEWER)).length,0);assert.equal((await drop(OTHER)).length,0);assert.equal((await see(OWNER)).length,1,'still there');
+assert.equal((await drop(OWNER)).length,1);
+// Correcting a sheet by hand: uploaders may, others change nothing.
+const fix=who=>as(who,()=>q(`update public.blueprint_sheets set sheet_number='A-101',sheet_title='First Floor Plan',discipline='Architectural' where id=$1 returning id`,[sh.id]));
+assert.equal((await fix(VIEWER)).length,0);assert.equal((await fix(OTHER)).length,0);assert.equal((await fix(OWNER)).length,1);
 console.log('PASS blueprint ingestion in the database: access, company and job set by the database, no duplicate sheets, files');

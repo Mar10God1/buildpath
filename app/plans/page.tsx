@@ -4,8 +4,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { AppSidebar } from "@/components/app-sidebar";
 import { getProjectVisual } from "@/lib/project-visuals";
-import { PLAN_ACCEPT, startReading, uploadPlanFile, type UploadStage } from "@/lib/ingestion/client";
-import { DISCIPLINES, PLANS_BUCKET } from "@/lib/ingestion/core/schema";
+import { PLAN_ACCEPT, removePlanSet, saveSheetEdit, startReading, uploadPlanFile, type SheetEdit, type UploadStage } from "@/lib/ingestion/client";
+import { DISCIPLINES, PLANS_BUCKET, type Discipline } from "@/lib/ingestion/core/schema";
 
 type Project = { id: string; name: string; project_type: string | null; hero_image_url: string | null };
 type PlanSet = {
@@ -41,6 +41,9 @@ export default function PlansPage() {
   const [sheets, setSheets] = useState<Sheet[]>([]);
   const [discipline, setDiscipline] = useState("All");
   const [stage, setStage] = useState<UploadStage | null>(null);
+  const [progress, setProgress] = useState(0);
+  const [editing, setEditing] = useState<{ id: string; draft: SheetEdit } | null>(null);
+  const [saving, setSaving] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [msg, setMsg] = useState("");
   const picked = useRef<string | null>(null);
@@ -85,13 +88,13 @@ export default function PlansPage() {
     return () => clearInterval(t);
   }, [project, busy, loadSets]);
 
-  function choose(id: string) { picked.current = id; setSelected(id); setDiscipline("All"); setSheets([]); if (project) void loadSets(project.id); }
+  function choose(id: string) { picked.current = id; setSelected(id); setDiscipline("All"); setSheets([]); setEditing(null); if (project) void loadSets(project.id); }
 
   async function upload(file: File | undefined) {
     if (!file || !project || stage) return;
-    setMsg("");
+    setMsg(""); setProgress(0);
     try {
-      const id = await uploadPlanFile(createClient(), project.id, file, setStage);
+      const id = await uploadPlanFile(createClient(), project.id, file, setStage, setProgress);
       picked.current = id; setSelected(id); setDiscipline("All"); setSheets([]);
     } catch (e) { setMsg(e instanceof Error ? e.message : "The upload did not finish. Try again."); }
     setStage(null);
@@ -105,10 +108,23 @@ export default function PlansPage() {
     await loadSets(project.id);
   }
   async function remove(set: PlanSet) {
-    if (!project || !window.confirm(`Remove "${set.name}"?`)) return;
-    const r = await createClient().from("blueprint_sets").delete().eq("id", set.id);
-    if (r.error) setMsg("Could not remove it.");
+    const n = set.id === selected ? sheets.length : set.metadata?.sheetCount || 0;
+    if (!project || !window.confirm(`Remove "${set.name}"${n ? ` and its ${n} ${n === 1 ? "sheet" : "sheets"}` : ""}? This cannot be undone.`)) return;
+    setMsg("");
+    try { await removePlanSet(createClient(), set.id); setEditing(null); }
+    catch (e) { setMsg(e instanceof Error ? e.message : "Could not remove it. Try again."); }
     await loadSets(project.id);
+  }
+  function edit(s: Sheet) {
+    setMsg("");
+    setEditing({ id: s.id, draft: { sheetNumber: s.sheet_number, sheetTitle: s.sheet_title, discipline: (DISCIPLINES as readonly string[]).includes(s.discipline) ? (s.discipline as Discipline) : "Other", revision: s.revision } });
+  }
+  async function save() {
+    if (!editing || !project || saving) return;
+    setSaving(true); setMsg("");
+    try { await saveSheetEdit(createClient(), editing.id, editing.draft); setEditing(null); await loadSets(project.id); }
+    catch (e) { setMsg(e instanceof Error ? e.message : "Could not save that change."); }
+    setSaving(false);
   }
   async function open(sheet: Sheet) {
     if (!sheet.web_viewable_path) return;
@@ -143,7 +159,8 @@ export default function PlansPage() {
             onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)}
             onDrop={(e) => { e.preventDefault(); setDragging(false); void upload(e.dataTransfer.files?.[0]); }}>
             <input type="file" accept={PLAN_ACCEPT} disabled={Boolean(stage)} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; void upload(f); }} />
-            <strong>{stage ? STAGE_TEXT[stage] : "Drop a plan file here"}</strong>
+            <strong aria-live="polite">{stage === "uploading" ? `Uploading… ${Math.round(progress * 100)}%` : stage ? STAGE_TEXT[stage] : "Drop a plan file here"}</strong>
+            {stage === "uploading" && <progress max={1} value={progress} aria-label="Upload progress" />}
             <small>{stage === "uploading" ? "Keep this page open until the upload finishes." : "or click to choose one"}</small>
             {!stage && <em>Choose file</em>}
             <p>PDF, DWG, DXF, RVT or IFC, up to 200 MB</p>
@@ -162,22 +179,28 @@ export default function PlansPage() {
 
       <section className="panel plans-sheets">
         {!current ? <div className="empty-state"><p>Sheets appear here once a plan set is uploaded.</p></div> : <>
-          <div className="panel-title"><div><h3>{current.name}</h3><p className="panel-copy">{current.file_name}</p></div><span className={"status-pill " + statusOf(current).tone}>{statusOf(current).label}</span></div>
+          <div className="panel-title"><div><h3>{current.name}</h3><p className="panel-copy">{current.file_name}</p></div><span className="plans-set-actions"><span className={"status-pill " + statusOf(current).tone}>{statusOf(current).label}</span>{canUpload && (current.status === "ready" || current.status === "failed") && <button onClick={() => void remove(current)}>Remove</button>}</span></div>
           {current.status === "failed" && <div className="plans-note bad"><span>{current.error || "This set could not be read."}</span>{canUpload && <button onClick={() => void retry(current)}>Try again</button>}</div>}
           {stopped(current) && <div className="plans-note bad"><span>Reading stopped part-way through.</span>{canUpload && <button onClick={() => void retry(current)}>Carry on</button>}</div>}
           {current.status === "pending" && !working(current) && <div className="plans-note bad"><span>This upload did not finish.</span>{canUpload && <><button onClick={() => void retry(current)}>Start reading</button><button onClick={() => void remove(current)}>Remove</button></>}</div>}
           {current.status === "processing" && !stopped(current) && <div className="plans-note"><span>{sheets.length < total || !sheets.length ? `Splitting into sheets… ${sheets.length}${total ? " of " + total : ""}` : `Reading title blocks… ${sheets.length - unread} of ${sheets.length}`}</span></div>}
           {sheets.length > 0 && <>
-            {counts.size > 1 && <div className="plans-filters" role="group" aria-label="Discipline">{["All", ...DISCIPLINES.filter((d) => counts.has(d))].map((d) =>
+            {counts.size > 1 && <div className="plans-filters" role="group" aria-label="Filter by discipline">{["All", ...DISCIPLINES.filter((d) => counts.has(d))].map((d) =>
               <button key={d} className={d === discipline ? "active" : ""} aria-pressed={d === discipline} onClick={() => setDiscipline(d)}>{d} ({d === "All" ? sheets.length : counts.get(d)})</button>)}</div>}
             <div className="plans-table" role="table">
               <div className="plans-row plans-head" role="row"><span role="columnheader">Sheet</span><span role="columnheader">Title</span><span role="columnheader">Discipline</span><span role="columnheader">Revision</span><span /></div>
-              {shown.map((s) => <div className="plans-row" role="row" key={s.id}>
+              {shown.map((s) => editing?.id === s.id ? <form className="plans-row editing" role="row" key={s.id} onSubmit={(e) => { e.preventDefault(); void save(); }}>
+                <input role="cell" aria-label="Sheet number" value={editing.draft.sheetNumber} maxLength={40} autoFocus onChange={(e) => setEditing({ id: s.id, draft: { ...editing.draft, sheetNumber: e.target.value } })} />
+                <input role="cell" aria-label="Sheet title" value={editing.draft.sheetTitle} maxLength={200} placeholder="Title" onChange={(e) => setEditing({ id: s.id, draft: { ...editing.draft, sheetTitle: e.target.value } })} />
+                <select role="cell" aria-label="Discipline" value={editing.draft.discipline} onChange={(e) => setEditing({ id: s.id, draft: { ...editing.draft, discipline: e.target.value as Discipline } })}>{DISCIPLINES.map((d) => <option key={d}>{d}</option>)}</select>
+                <input role="cell" aria-label="Revision" value={editing.draft.revision} maxLength={40} placeholder="Revision" onChange={(e) => setEditing({ id: s.id, draft: { ...editing.draft, revision: e.target.value } })} />
+                <span role="cell" className="plans-row-actions"><button type="submit" disabled={saving}>{saving ? "Saving…" : "Save"}</button><button type="button" onClick={() => setEditing(null)} disabled={saving}>Cancel</button></span>
+              </form> : <div className="plans-row" role="row" key={s.id}>
                 <strong role="cell">{s.sheet_number}</strong>
-                <span role="cell">{s.sheet_title || (s.title_block_status === "pending" ? "Reading…" : s.title_block_status === "read" ? "" : "No title block found")}</span>
-                <span role="cell">{s.title_block_status === "read" ? s.discipline : ""}</span>
+                <span role="cell">{s.sheet_title || (s.title_block_status === "pending" ? "Reading…" : s.title_block_status === "unreadable" && /^Page \d+$/.test(s.sheet_number) ? "No title block found" : "")}</span>
+                <span role="cell">{s.title_block_status === "read" || s.discipline !== "Other" ? s.discipline : ""}</span>
                 <span role="cell">{[s.revision, s.revision_date].filter(Boolean).join(" · ")}</span>
-                <span role="cell">{s.web_viewable_path ? <button onClick={() => void open(s)}>Open</button> : <small>No preview for {s.file_format.toUpperCase()} yet</small>}</span>
+                <span role="cell" className="plans-row-actions">{s.web_viewable_path ? <button onClick={() => void open(s)}>Open</button> : <small>No preview for {s.file_format.toUpperCase()} yet</small>}{canUpload && s.title_block_status !== "pending" && <button onClick={() => edit(s)} aria-label={"Edit " + s.sheet_number}>Edit</button>}</span>
               </div>)}
             </div>
           </>}
