@@ -348,5 +348,5 @@ Update the checklist below in this file as phases finish.
 - [x] Phase 5. Duplicates merged automatically
 - [x] Phase 6. AI caps and nightly jobs
 - [x] Phase 7. Data in
-- [x] Phase 8. Outsiders on the job (no draws or invoices to share yet; guest upload links stay off until a Supabase secret key is in Vercel)
-- [ ] Phase 9. Demo and billing
+- [x] Phase 8. Outsiders on the job (no draws or invoices to share yet)
+- [x] Phase 9. Demo and billing (Dec 2 2026; billing stays off until Martin approves Stripe and confirms plan names and prices; Sentry not connected)
