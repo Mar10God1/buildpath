@@ -38,6 +38,14 @@ export function LoginForm() {
     window.location.href = safeNext(next, window.location.origin);
   }
 
+  async function forgot() {
+    if (!email) { setMessage("Type your email above first, then click Forgot password."); return; }
+    setBusy(true); setMessage("");
+    const r = await createClient().auth.resetPasswordForEmail(email, { redirectTo: window.location.origin + "/reset-password" });
+    setBusy(false);
+    setMessage(r.error ? r.error.message : "If that email has an account, a reset link is on its way. Check your spam folder too.");
+  }
+
   return (
     <main className="auth-layout">
       <section className="auth-side">
@@ -52,6 +60,7 @@ export function LoginForm() {
             {message && <div className="form-message">{message}</div>}
             <button className="primary-action" type="submit" disabled={busy}>{busy ? "Working…" : mode === "login" ? "Sign in →" : "Create account →"}</button>
           </form>
+          {mode === "login" && <button type="button" className="auth-switch" disabled={busy} onClick={() => void forgot()}>Forgot password?</button>}
           <button className="auth-switch" onClick={() => { setMode(mode === "login" ? "signup" : "login"); setMessage(""); }}>
             {mode === "login" ? "Don’t have an account? Create one" : "Already have an account? Sign in"}
           </button>
