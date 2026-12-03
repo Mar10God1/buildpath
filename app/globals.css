@@ -41,6 +41,9 @@ a{color:inherit}
 .bp-logo-word strong:first-child{color:#fff}
 .bp-logo-word strong:last-child{color:var(--orange)}
 .shared-sidebar nav,.sidebar nav{display:flex;flex-direction:column;gap:3px;position:relative;z-index:2}
+/* The menu scrolls on its own, so every item can be reached on a short screen. */
+.sidebar nav{min-height:0;overflow-y:auto;overscroll-behavior:contain}
+.sidebar nav>*,.sidebar>:not(nav):not(.sidebar-spacer){flex-shrink:0}
 .sidebar nav button,.sidebar nav a,.sidebar nav .side-link{width:100%;display:flex;align-items:center;gap:10px;border:0;background:transparent;color:#d2d5d6;text-align:left;text-decoration:none;border-radius:5px;padding:10px 11px;cursor:pointer;font-size:13px;line-height:1}
 .sidebar nav button:hover,.sidebar nav a:hover,.sidebar nav .side-link:hover{background:#2a2d2e;color:#fff}
 .sidebar .nav-active{background:linear-gradient(90deg,#a64a0b,#69300c)!important;color:#fff!important;border-left:3px solid var(--orange)!important;padding-left:8px!important}
