@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { afterPageSettles, inOneTab, ranRecently } from "@/lib/core/background-job";
+import { isDemoWindow } from "@/lib/core/demo";
 import { autoMerge } from "@/lib/core/record-auto-merge";
 
 type Change = { project_id: string; project_name: string; kind: string; added: number; changed: number; titles: string[] | null };
@@ -69,7 +70,7 @@ export function AiHelp() {
 /** Twice a day at most, after the page has loaded: merges sure duplicates. It never uses AI. */
 export function useJobUpkeep(projectId: string | undefined, organizationId: string | null | undefined, refresh: () => void) {
   useEffect(() => {
-    if (!projectId) return;
+    if (!projectId || isDemoWindow()) return;
     let gone = false;
     void afterPageSettles().then(() => inOneTab("upkeep", async () => {
       if (gone || ranRecently("upkeep:" + projectId, 12)) return;

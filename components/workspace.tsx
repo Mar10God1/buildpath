@@ -16,6 +16,8 @@ import { ProjectScheduleTimeline, categoryForEvent, type EventCategory } from "@
 import { TimelineFilter } from "@/components/timeline-filter";
 import { PhaseSchedule } from "@/components/phase-schedule";
 import { ProjectAccessAdmin } from "@/components/project-access-admin";
+import { Landing } from "@/components/core/landing";
+import { isDemoWindow } from "@/lib/core/demo";
 import { GuestAccess } from "@/components/core/guest-access";
 import { GuestUploads } from "@/components/core/guest-uploads";
 import { EMPTY_PERMISSIONS, type PermissionSet } from "@/lib/buildpath-permissions";
@@ -66,6 +68,7 @@ function fmtDate(v:string|null|undefined){if(!v)return"Not set";const d=new Date
 function days(a:string|null,b:string|null){if(!a||!b)return null;return Math.max(0,Math.round((new Date(b).getTime()-new Date(a).getTime())/86400000))}
 
 export function Workspace(){
+ const[signedOut,setSignedOut]=useState(false);
  const[projects,setProjects]=useState<Project[]>([]);const[project,setProject]=useState<Project|null>(null);const[heroImage,setHeroImage]=useState("");const[companies,setCompanies]=useState<Company[]>([]);const[people,setPeople]=useState<Person[]>([]);const[evidence,setEvidence]=useState<Evidence[]>([]);const[events,setEvents]=useState<EventRow[]>([]);const[vendors,setVendors]=useState<VendorSummary[]>([]);const[requirements,setRequirements]=useState<ProjectRequirement[]>([]);const[modulePrefs,setModulePrefs]=useState<ModulePreference[]>([]);const[userModulePrefs,setUserModulePrefs]=useState<ModulePreference[]>([]);const[userRole,setUserRole]=useState<string|null>(null);const[section,setSection]=useState("Overview");const[access,setAccess]=useState<PermissionSet>(EMPTY_PERMISSIONS);const[loading,setLoading]=useState(true);const[error,setError]=useState("");const[switcher,setSwitcher]=useState(false);
 
  async function load(next:Project){
@@ -94,7 +97,7 @@ export function Workspace(){
   const u=new URL(window.location.href);u.searchParams.set("project",next.id);window.history.replaceState({},"",u);
  }
 
- useEffect(()=>{(async()=>{const s=createClient();const auth=await s.auth.getUser();if(!auth.data.user){window.location.href="/login";return}const r=await s.from("projects").select("id,organization_id,name,address,city,state,project_type,baseline_start,target_finish,original_budget,status,hero_image_url,project_stage,user_role,construction_mode,funding_type,complexity_override").order("created_at",{ascending:false});if(r.error){setError(r.error.message);setLoading(false);return}const list=(r.data||[]) as Project[];setProjects(list);if(!list.length){window.location.href="/setup";return}const wanted=new URLSearchParams(window.location.search).get("project");await load(list.find(p=>p.id===wanted)||list[0])})()},[]);
+ useEffect(()=>{(async()=>{const s=createClient();const auth=await s.auth.getUser();if(!auth.data.user){if(isDemoWindow()||window.location.search)window.location.href="/login";else setSignedOut(true);return}const r=await s.from("projects").select("id,organization_id,name,address,city,state,project_type,baseline_start,target_finish,original_budget,status,hero_image_url,project_stage,user_role,construction_mode,funding_type,complexity_override").order("created_at",{ascending:false});if(r.error){setError(r.error.message);setLoading(false);return}const list=(r.data||[]) as Project[];setProjects(list);if(!list.length){window.location.href="/setup";return}const wanted=new URLSearchParams(window.location.search).get("project");await load(list.find(p=>p.id===wanted)||list[0])})()},[]);
 
  // Reloads the timeline without leaving the section that is open.
  async function refreshEvents(){if(!project)return;const r=await createClient().from("project_events").select("id,event_type,title,description,start_at,end_at,date_precision,status,cost_impact,schedule_impact_days").eq("project_id",project.id).order("start_at",{ascending:true});if(!r.error)setEvents((r.data||[]) as EventRow[])}
@@ -107,7 +110,8 @@ export function Workspace(){
   if(!c.error)setCompanies((c.data||[]) as Company[]);if(!p.error)setPeople((p.data||[]) as Person[]);if(!v.error)setVendors((v.data||[]) as VendorSummary[]);
   if(j.data){const next=j.data as Project;setProject(old=>old?.id===next.id?next:old);setProjects(list=>list.map(x=>x.id===next.id?next:x))}}
  useJobUpkeep(project?.id,project?.organization_id,refreshEvents);
- async function logout(){await createClient().auth.signOut();window.location.href="/login"}
+ async function logout(){await createClient().auth.signOut();window.location.href=isDemoWindow()?"/demo":"/login"}
+ if(signedOut)return <Landing/>;
  if(loading&&!project)return <main className="setup-shell"><section className="setup-card"><p>Loading your job…</p></section></main>;
  if(!project)return null;
  const location=[project.city,project.state].filter(Boolean).join(", ");

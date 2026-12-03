@@ -20,7 +20,8 @@ create table auth.users(
  raw_user_meta_data jsonb not null default '{}', raw_app_meta_data jsonb not null default '{}',
  created_at timestamptz not null default now(), updated_at timestamptz not null default now(),
  email_confirmed_at timestamptz, last_sign_in_at timestamptz, is_anonymous boolean not null default false,
- instance_id uuid, aud text, role text, encrypted_password text, confirmed_at timestamptz, banned_until timestamptz, deleted_at timestamptz);
+ instance_id uuid, aud text, role text, encrypted_password text, confirmed_at timestamptz, banned_until timestamptz, deleted_at timestamptz,
+ confirmation_token text, recovery_token text, email_change_token_new text, email_change text, phone_change text);
 create table auth.identities(
  id uuid primary key default gen_random_uuid(), user_id uuid not null references auth.users(id) on delete cascade,
  provider text not null, provider_id text not null, identity_data jsonb not null default '{}', email text,
