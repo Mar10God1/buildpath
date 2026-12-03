@@ -714,3 +714,13 @@ a{color:inherit}
 .plans-set-actions button{background:#fff;color:#8f2f29;border:1px solid #e6bdb9;border-radius:4px;padding:5px 10px;cursor:pointer;font-size:11px}
 .plans-set-actions button:hover{background:#fde8e5}
 .plans-drop progress{width:min(240px,90%);height:8px;accent-color:var(--orange)}
+
+/* Front page and live demo */
+.landing-page{min-height:100vh;background:#f6f6f4;color:#171717;padding:20px max(16px,calc((100vw - 1120px)/2)) 48px}
+.landing-page header{display:flex;justify-content:space-between;align-items:center;gap:12px;background:#171717;border-radius:12px;padding:14px 18px}
+.landing-intro{max-width:720px;padding:48px 0 28px}.landing-intro h1{font-size:clamp(32px,6vw,54px);line-height:1.05;margin:0 0 14px}.landing-intro p{font-size:17px;line-height:1.5}.landing-intro p:last-child{display:flex;flex-wrap:wrap;gap:10px}
+.landing-page a.primary-action,.landing-page a.secondary-action{text-decoration:none}
+.landing-demo iframe{width:100%;height:min(720px,80vh);border:1px solid #cfcfca;border-radius:12px;background:#fff}
+.landing-points{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:18px;margin-top:24px}.landing-points>div{background:#fff;border:1px solid #e2e2dd;border-radius:12px;padding:18px}.landing-points h2{margin:0 0 6px;font-size:18px}.landing-points p{margin:0;line-height:1.5}
+.demo-banner{position:fixed;left:50%;transform:translateX(-50%);bottom:12px;z-index:1000;max-width:calc(100vw - 24px);display:flex;gap:12px;align-items:center;background:#171717;color:#fff;border-radius:10px;padding:10px 14px;font-size:13px;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+.demo-banner button{border:0;border-radius:7px;background:var(--orange);color:#171717;font-weight:700;padding:8px 10px;cursor:pointer;white-space:nowrap}

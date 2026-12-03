@@ -1,7 +1,8 @@
 "use client";
 
 import { safeNext } from "@/lib/core/safe-next";
-import { FormEvent, useState } from "react";
+import { isDemoWindow } from "@/lib/core/demo";
+import { FormEvent, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { BuildPathLogo } from "@/components/buildpath-logo";
 
@@ -11,6 +12,9 @@ export function LoginForm() {
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+
+  // A demo window never signs in as anyone else: its sign-in ended, so open the demo again.
+  useEffect(() => { if (isDemoWindow()) window.location.replace("/demo?again"); }, []);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
