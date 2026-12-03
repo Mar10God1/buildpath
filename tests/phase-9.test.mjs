@@ -30,6 +30,14 @@ test('a late update event cannot bring back an old state', async () => {
   await handlePlanEvent({type: 'customer.subscription.updated', data: {object: {...sub, status: 'active'}}}, api, d);
   assert.equal(d.calls[0][1].p_status, 'past_due');
 });
+test('a plan switched in Stripe is saved; an unknown price keeps the plan', async () => {
+  process.env.STRIPE_PRICE_COMPANY = 'price_c';
+  for (const [price, plan] of [['price_c', 'company'], ['price_x', null]]) {
+    const d = db(), now = {...sub, items: {data: [{...sub.items.data[0], price: {id: price}}]}};
+    await handlePlanEvent({type: 'customer.subscription.updated', data: {object: sub}}, {subscriptions: {retrieve: async () => now}}, d);
+    assert.equal(d.calls[0][1].p_plan, plan);
+  }
+});
 test('logs carry no secrets or people', () => {
   assert.equal(stripeErrorSummary({message: 'sk_live_x'}), 'non-Stripe error');
   const e = scrubEvent({user: {email: 'a@b.co'}, request: {url: '/x?t=1', headers: {}}, exception: {values: [{value: 'bad a@b.co'}]}});

@@ -33,13 +33,13 @@ create function public.record_company_checkout(p_session text,p_org uuid,p_user 
 returns void language sql security definer set search_path='' as $$
  insert into public.company_billing as b(checkout_session_id,organization_id,created_by,plan,seats,stripe_customer_id,stripe_subscription_id,status,current_period_end,livemode)
  values(p_session,p_org,p_user,p_plan,p_seats,p_customer,p_subscription,p_status,p_period_end,coalesce(p_livemode,false))
- on conflict (checkout_session_id) do update set seats=excluded.seats,status=excluded.status,current_period_end=excluded.current_period_end,updated_at=now() $$;
-create function public.update_company_subscription(p_subscription text,p_status text,p_seats integer,p_period_end timestamptz)
+ on conflict (checkout_session_id) do update set plan=excluded.plan,seats=excluded.seats,status=excluded.status,current_period_end=excluded.current_period_end,updated_at=now() $$;
+create function public.update_company_subscription(p_subscription text,p_plan text,p_status text,p_seats integer,p_period_end timestamptz)
 returns void language sql security definer set search_path='' as $$
- update public.company_billing set status=p_status,seats=coalesce(p_seats,seats),current_period_end=coalesce(p_period_end,current_period_end),updated_at=now() where stripe_subscription_id=p_subscription $$;
+ update public.company_billing set plan=coalesce(p_plan,plan),status=p_status,seats=coalesce(p_seats,seats),current_period_end=coalesce(p_period_end,current_period_end),updated_at=now() where stripe_subscription_id=p_subscription $$;
 create function public.company_billing_customer(p_org uuid) returns text language sql stable security definer set search_path='' as $$
  select stripe_customer_id from public.company_billing where organization_id=p_org and stripe_customer_id is not null order by created_at desc limit 1 $$;
 revoke all on function public.company_billing_status(uuid) from public, anon;
 grant execute on function public.company_billing_status(uuid) to authenticated;
-revoke all on function public.record_company_checkout(text,uuid,uuid,text,integer,text,text,text,timestamptz,boolean),public.update_company_subscription(text,text,integer,timestamptz),public.company_billing_customer(uuid) from public, anon, authenticated;
-grant execute on function public.record_company_checkout(text,uuid,uuid,text,integer,text,text,text,timestamptz,boolean),public.update_company_subscription(text,text,integer,timestamptz),public.company_billing_customer(uuid) to service_role;
+revoke all on function public.record_company_checkout(text,uuid,uuid,text,integer,text,text,text,timestamptz,boolean),public.update_company_subscription(text,text,text,integer,timestamptz),public.company_billing_customer(uuid) from public, anon, authenticated;
+grant execute on function public.record_company_checkout(text,uuid,uuid,text,integer,text,text,text,timestamptz,boolean),public.update_company_subscription(text,text,text,integer,timestamptz),public.company_billing_customer(uuid) to service_role;

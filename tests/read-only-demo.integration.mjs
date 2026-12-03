@@ -46,10 +46,12 @@ const rec = plan => S(`select public.record_company_checkout('cs_1','${O}','${A}
 await rec('crew'); await rec('crew');
 let st = (await a(`select public.company_billing_status('${O}') s`))[0].s;
 assert.deepEqual([st.people, st.current.plan, st.current.seats, 'stripe_customer_id' in st.current], [2, 'crew', 3, false]);
-await S(`select public.update_company_subscription('sub_1','canceled',null,null)`);
+await S(`select public.update_company_subscription('sub_1','company','active',null,null)`);
+assert.equal((await a(`select public.company_billing_status('${O}') s`))[0].s.current.plan, 'company', 'a plan switch is saved');
+await S(`select public.update_company_subscription('sub_1',null,'canceled',null,null)`);
 st = (await a(`select public.company_billing_status('${O}') s`))[0].s; assert.equal(st.current, null);
 assert.equal((await S(`select public.company_billing_customer('${O}') c`))[0].c, 'cus_1');
 await assert.rejects(() => m(`select public.company_billing_status('${O}')`), /owner/);
 await assert.rejects(() => demo(`select public.company_billing_status('${O}')`), /owner/);
-for (const s of ['select * from public.company_billing', `select public.company_billing_customer('${O}')`, `select public.update_company_subscription('sub_1','active',1,null)`]) await assert.rejects(() => a(s), /permission denied/);
+for (const s of ['select * from public.company_billing', `select public.company_billing_customer('${O}')`, `select public.update_company_subscription('sub_1',null,'active',1,null)`]) await assert.rejects(() => a(s), /permission denied/);
 console.log('read-only demo and billing: passed'); await db.close();
