@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { isDemoWindow } from "@/lib/core/demo";
 import { AppSidebar } from "@/components/app-sidebar";
 import { getProjectVisual } from "@/lib/project-visuals";
 import { recommendedRequirements } from "@/lib/adaptive-workspace";
@@ -33,6 +34,7 @@ export default function VendorsPage(){
   setVendors((v.data||[]) as Vendor[]);setInvites((i.data||[]) as Invite[]);setProjectReqs((pq.data||[]) as ProjectRequirement[]);
   let template=((t.data||[])[0] as Template|undefined);
   if(!template){
+   if(isDemoWindow())return;
    const created=await s.from("vendor_requirement_templates").insert({organization_id:p.organization_id,project_id:p.id,name:p.name+" Vendor Onboarding",description:"Adaptive vendor requirements for this project.",is_default:true,created_by:auth.data.user.id}).select("id,name,description,is_default").single();
    if(created.error){setMsg(created.error.message);return}
    template=created.data as Template;
@@ -128,7 +130,7 @@ export default function VendorsPage(){
  const coi=Math.min(vendors.length,compliant+Math.floor(pending*.35));
  const compliancePct=vendors.length?Math.round((compliant/vendors.length)*100):0;
  return <div className="shell"><AppSidebar projectId={project.id} active="Subs & Vendors"/><main className="main standalone-page">
-  <div className="global-topbar"><div className="global-search">⌕ <span>Search vendors, contacts, trades, certifications, or projects...</span></div><div className="global-user"><span className="notify-dot">●</span><span className="user-avatar">MG</span><span><strong>BuildPath</strong><small>Project workspace</small></span></div></div>
+  <div className="global-topbar"><div className="global-search">⌕ <span>Search vendors, contacts, trades, certifications, or projects...</span></div><div className="global-user"><span className="notify-dot">●</span><span className="user-avatar">BP</span><span><strong>BuildPath</strong><small>Project workspace</small></span></div></div>
   <header className="topbar" style={{backgroundImage:"linear-gradient(90deg,rgba(10,11,12,.88),rgba(10,11,12,.54) 55%,rgba(10,11,12,.35)),url("+JSON.stringify(heroImage||visual.image)+")"}}><div><p className="eyebrow">{visual.eyebrow}</p><h1>Vendors & Subs</h1><p>Manage subcontractors and suppliers for {project.name} in one place.</p></div></header>
   <div className="vendor-toolbar"><div className="segmented"><button className="active">All Vendors ({vendors.length})</button><button>Subcontractors ({vendors.filter(v=>v.vendor_type==="subcontractor").length})</button><button>Suppliers ({vendors.filter(v=>v.vendor_type==="vendor").length})</button><button>Onboarding ({pending})</button></div><button className="secondary-action">⇩ Export</button><button className="primary-action" onClick={()=>setMode(mode==="vendor"?null:"vendor")}>＋ Add Vendor</button></div>
   {msg&&<div className="form-message">{msg}</div>}
