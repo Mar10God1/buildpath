@@ -69,18 +69,45 @@ export async function uploadPlanFile(db: SupabaseClient, projectId: string, file
   return ticket.setId;
 }
 
-/** Removes a plan set: its files first, then the set and its sheets. Nothing is removed from the list if the files could not be. */
+/** Every file under one folder of the plans bucket (not its sub-folders), a page at a time. */
+async function filesIn(db: SupabaseClient, folder: string): Promise<string[]> {
+  const listed = await db.storage.from(PLANS_BUCKET).list(folder, { limit: 1000 });
+  if (listed.error) throw new Error("Could not remove its files. Try again.");
+  return (listed.data || []).filter((f) => f.id).map((f) => folder + "/" + f.name);
+}
+
+/**
+ * Removes a plan set: its files first, then the set and its sheets. The files are found by looking in the set's own
+ * folder, <job>/<set>/, never from the paths written on its rows, so nothing outside that folder can be touched.
+ * Nothing is removed from the list if the files could not be.
+ */
 export async function removePlanSet(db: SupabaseClient, setId: string): Promise<void> {
-  const set = await db.from("blueprint_sets").select("raw_file_path").eq("id", setId).maybeSingle();
-  const sheets = await db.from("blueprint_sheets").select("raw_file_path,web_viewable_path").eq("set_id", setId).limit(5000);
-  if (set.error || sheets.error || !set.data) throw new Error("Could not remove it. Try again.");
-  const paths = [...new Set([set.data.raw_file_path, ...(sheets.data || []).flatMap((s) => [s.raw_file_path, s.web_viewable_path])].filter((p): p is string => Boolean(p)))];
-  for (let i = 0; i < paths.length; i += 100) {
-    const gone = await db.storage.from(PLANS_BUCKET).remove(paths.slice(i, i + 100));
-    if (gone.error) throw new Error("Could not remove its files. Try again.");
+  const set = await db.from("blueprint_sets").select("id,project_id").eq("id", setId).maybeSingle();
+  if (set.error || !set.data) throw new Error("Could not remove it. Try again.");
+  const root = `${set.data.project_id}/${set.data.id}`;
+  for (const folder of [root + "/sheets", root]) {
+    // Each pass removes what it listed, so the next listing is the next page. A pass that removes nothing stops it.
+    for (let pass = 0; pass < 100; pass++) {
+      const paths = await filesIn(db, folder);
+      if (!paths.length) break;
+      const gone = await db.storage.from(PLANS_BUCKET).remove(paths);
+      if (gone.error || !gone.data?.length) throw new Error("Could not remove its files. Try again.");
+    }
   }
   const row = await db.from("blueprint_sets").delete().eq("id", setId).select("id");
   if (row.error || !row.data?.length) throw new Error("You can't remove plans on this job.");
+}
+
+/** All of a set's sheets, in page order. The API returns at most 1,000 rows at a time, so this asks until it has them all. */
+export async function loadSheets<T>(db: SupabaseClient, setId: string, columns: string): Promise<T[] | null> {
+  const rows: T[] = [];
+  for (let from = 0; from < 20000; from += 1000) {
+    const page = await db.from("blueprint_sheets").select(columns).eq("set_id", setId).order("page_number").order("id").range(from, from + 999);
+    if (page.error) return null;
+    rows.push(...((page.data || []) as T[]));
+    if ((page.data || []).length < 1000) break;
+  }
+  return rows;
 }
 
 export type SheetEdit = { sheetNumber: string; sheetTitle: string; discipline: Discipline; revision: string };

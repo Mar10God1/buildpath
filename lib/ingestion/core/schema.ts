@@ -120,6 +120,10 @@ export const PLANS_BUCKET = "project-plans";
 export const MAX_PLAN_BYTES = 200 * 1024 * 1024;
 /** Every key starts with the job, then the set: the storage rules and the tenant boundary both hang on that. */
 export const rawSetPath = (projectId: string, setId: string, format: FileFormat) => `${projectId}/${setId}/source.${format}`;
+/** The folder every file of one set lives in. A path outside it does not belong to the set, whatever a row says. */
+export const setFolder = (projectId: string, setId: string) => `${projectId}/${setId}/`;
+export const inSetFolder = (path: string | null | undefined, projectId: string, setId: string) =>
+  typeof path === "string" && path.startsWith(setFolder(projectId, setId)) && !path.split("/").some((part) => part === "" || part === "." || part === "..");
 export const sheetPath = (projectId: string, setId: string, page: number) => `${projectId}/${setId}/sheets/${String(page).padStart(4, "0")}.pdf`;
 
 /** Body of POST /api/ingestion/upload. */

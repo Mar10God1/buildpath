@@ -6,6 +6,7 @@ import { PLANS_BUCKET, setFromRow, sheetFromRow } from "./schema";
 
 /** A worker that has not finished in this long is taken to have died (functions stop at 300 seconds). */
 export const STALE_AFTER_MS = 6 * 60 * 1000;
+const SHEET_PAGE = 1000, MAX_SHEETS = 20000;
 const fail = (what: string, e: { message: string }) => new Error(`${what}: ${e.message}`);
 
 export function supabaseStore(db: SupabaseClient): PipelineStore & {
@@ -61,9 +62,16 @@ export function supabaseStore(db: SupabaseClient): PipelineStore & {
       return data.signedUrl;
     },
     async listSheets(setId) {
-      const { data, error } = await db.from("blueprint_sheets").select("*").eq("set_id", setId).order("page_number").limit(5000);
-      if (error) throw fail("Could not load sheets", error);
-      return (data || []).map(sheetFromRow);
+      // The API hands back at most 1,000 rows at a time, and a big set has more sheets than that.
+      const rows: Record<string, unknown>[] = [];
+      for (let from = 0; from < MAX_SHEETS; from += SHEET_PAGE) {
+        const { data, error } = await db.from("blueprint_sheets").select("*").eq("set_id", setId)
+          .order("page_number").order("id").range(from, from + SHEET_PAGE - 1);
+        if (error) throw fail("Could not load sheets", error);
+        rows.push(...(data || []));
+        if ((data || []).length < SHEET_PAGE) break;
+      }
+      return rows.map(sheetFromRow);
     },
     async addSheet(d) {
       const { error } = await db.from("blueprint_sheets").upsert({
