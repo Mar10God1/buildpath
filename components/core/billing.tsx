@@ -26,6 +26,6 @@ export function Billing() {
     {msg && <p role="status" className="form-message">{msg}</p>}
     {status?.current && <section className="panel"><h3>{PLANS[status.current.plan].label}: {status.current.seats} seats ({status.current.status})</h3><button className="primary-action" disabled={busy} onClick={() => void go({ action: "manage" })}>Change or cancel</button></section>}
     {status && !status.current && <><label>Seats <input type="number" min={Math.max(1, status.people)} max={500} value={seats} onChange={(e) => setSeats(Number(e.target.value))} /></label>
-      <section className="landing-points">{(Object.keys(PLANS) as Plan[]).map((p) => <div key={p}><h2>{PLANS[p].label}</h2><p>{PLANS[p].perSeat ? PLANS[p].perSeat + " per person each month" : "The price is shown before you pay."}</p><button className="primary-action" disabled={busy} onClick={() => void go({ plan: p, seats })}>Choose {PLANS[p].label}</button></div>)}</section></>}
+      <section className="landing-points">{(Object.keys(PLANS) as Plan[]).map((p) => <div key={p}><h2>{PLANS[p].label}</h2><p>{PLANS[p].perSeat} per person each month</p><button className="primary-action" disabled={busy} onClick={() => void go({ plan: p, seats })}>Choose {PLANS[p].label}</button></div>)}</section></>}
     <p><a href="/">Back to jobs</a></p></main>;
 }

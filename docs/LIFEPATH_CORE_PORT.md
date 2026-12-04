@@ -349,4 +349,4 @@ Update the checklist below in this file as phases finish.
 - [x] Phase 6. AI caps and nightly jobs
 - [x] Phase 7. Data in
 - [x] Phase 8. Outsiders on the job (no draws or invoices to share yet)
-- [x] Phase 9. Demo and billing (Dec 2 2026; billing stays off until Martin approves Stripe and confirms plan names and prices; Sentry not connected)
+- [x] Phase 9. Demo and billing (Dec 2 2026; Stripe and the plans approved Dec 3 2026: Crew $29 and Company $49 per person a month; billing stays off until the Stripe keys are in Vercel; Sentry and email on hold)
